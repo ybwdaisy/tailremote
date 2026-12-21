@@ -23,6 +23,7 @@ struct CachedPeerWOL: Equatable, Sendable {
     let deviceType: String?
     let mac, ip, broadcast, subnet: String
     let lan: [LANInterface]
+    var port: Int? = nil
     var updatedAt: TimeInterval = Date().timeIntervalSince1970
 
     var dictionary: [String: Any] {
@@ -30,6 +31,7 @@ struct CachedPeerWOL: Equatable, Sendable {
             "name": name, "dns": dns, "mac": mac, "ip": ip,
             "broadcast": broadcast, "subnet": subnet, "lan": lan.map(\.dictionary), "updatedAt": updatedAt
         ]
+        if let port { dict["port"] = port }
         if let deviceType, !deviceType.isEmpty { dict["deviceType"] = deviceType }
         return dict
     }
@@ -47,7 +49,7 @@ extension CachedPeerWOL {
         self.init(
             id: id, name: name, dns: (dict["dns"] as? String) ?? "", deviceType: dict["deviceType"] as? String,
             mac: mac, ip: ip, broadcast: broadcast, subnet: subnet, lan: parsedLAN,
-            updatedAt: JSONObject.double(dict, "updatedAt") ?? 0
+            port: dict["port"] as? Int, updatedAt: JSONObject.double(dict, "updatedAt") ?? 0
         )
     }
 }
@@ -381,7 +383,7 @@ enum WakeOnLAN {
                 guard let pri = peer.lan.first else { continue }
                 map[peer.id] = CachedPeerWOL(
                     id: peer.id, name: peer.name, dns: peer.url?.host ?? "", deviceType: peer.deviceType,
-                    mac: pri.mac, ip: pri.ip, broadcast: pri.broadcast, subnet: pri.subnet, lan: peer.lan, updatedAt: now
+                    mac: pri.mac, ip: pri.ip, broadcast: pri.broadcast, subnet: pri.subnet, lan: peer.lan, port: peer.url?.port, updatedAt: now
                 ).dictionary
             }
             root["wolPeers"] = map

@@ -605,14 +605,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
         }
         TSAccess.peers { [weak self] result in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self else { return }
                 switch result {
                 case .failure(let error):
                     presentError(error)
                 case .success(let nodes):
                     guard let node = nodes.first(where: { $0.ID == id && $0.Online }),
-                          let url = node.url else {
+                          let url = await PeerDiscovery.probe(node)?.url else {
                         presentError(CocoaError(.fileNoSuchFile))
                         return
                     }

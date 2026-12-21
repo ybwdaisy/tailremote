@@ -134,6 +134,15 @@ struct TSAccess: Sendable {
             return host.isEmpty ? nil : URL(string: "https://\(host):\(TSAccess.remotePort)")
         }
 
+        // The local Serve route is always 7444. Only outbound peer requests
+        // may fall back to the upstream TailRemote port on the same node.
+        func peerURL(port: Int) -> URL? {
+            guard port == TSAccess.remotePort || port == 7443, let url,
+                  var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            parts.port = port
+            return parts.url
+        }
+
         var networkPath: String? {
             if let cur = CurAddr?.trimmingCharacters(in: .whitespacesAndNewlines), !cur.isEmpty {
                 return "direct"

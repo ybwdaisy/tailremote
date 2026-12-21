@@ -11,6 +11,12 @@ This branch adapts [TailRemote v2.3.1](https://github.com/LewisOrton/tailremote/
 - On takeover, the helper keeps the display covered while confirming lock. The host invalidates old offers and closes all of its desktop transports. The helper checks lock again before restoring the panel. Old tabs require manual reconnect. Closing the last viewer also locks before restoring.
 - This policy applies to this host only. Other screen-sharing services and separate installations remain independent. Locking the desktop does not replace network access controls.
 
+## Using both versions on one tailnet
+
+TailRemote Lock connects to other desktops on HTTPS port 7444 first, then tries 7443 for upstream TailRemote. The device list shows one entry per Tailscale node. The app checks the service again when opening the viewer and remembers the last working port in the wake cache.
+
+This Mac continues to serve only on port 7444. From a computer running upstream TailRemote v2.3.1, open the private 7444 URL in a browser. Its device list checks only port 7443.
+
 ## Build and run
 
 Use a Mac with Xcode tools and CMake. From the repository root run
@@ -29,7 +35,7 @@ The lock call relies on a private macOS API. Validate lock, takeover, timeout an
 ```sh
 node --test tests/local-takeover.test.mjs tests/client-id.test.mjs tests/i18n.test.mjs tests/rtc-stats.test.mjs
 cd macos
-TAILREMOTE_SKIP_WEBRTC=1 swift test --filter 'LocalTakeoverTests|SessionLockGateTests|PlatformPowerTests|testEvaluateServeConfig'
+TAILREMOTE_SKIP_WEBRTC=1 swift test --filter 'PeerPortTests|WakeOnLANTests|LocalTakeoverTests|SessionLockGateTests|PlatformPowerTests|testEvaluateServeConfig'
 "dist/TailRemote Lock.app/Contents/Helpers/LockPanel" --self-test
 "dist/TailRemote Lock.app/Contents/MacOS/TailRemote" --privacy-check
 ```
