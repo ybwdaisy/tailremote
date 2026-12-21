@@ -1,4 +1,6 @@
 #!/bin/bash
+echo "Original TailRemote build/install/release disabled for this fork. Use macos/build-lock.sh." >&2
+exit 1
 set -eu
 cd "$(dirname "$0")"
 ./build.sh

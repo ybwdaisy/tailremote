@@ -45,6 +45,7 @@
   "conn.noDisplay": "此裝置未連接任何顯示器。",
   "conn.noWebRTC": "此瀏覽器不支援 WebRTC。",
   "conn.activeOtherTab": "此顯示器已在另一個分頁中開啟。",
+  "conn.localTakeover": "Mac 已由本機接管，遠端連線已中斷。",
   "conn.directionSwitched": "控制權已切換至對方桌面。",
   "conn.lost": "連線已中斷。",
   "conn.sessionLocked": "Windows 已鎖定。請在主機解鎖或開啟「遠端解鎖」。",

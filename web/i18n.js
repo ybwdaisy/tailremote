@@ -64,6 +64,7 @@ const EN_DICT = {
   "conn.noDisplay": "No display connected on this device.",
   "conn.activeOtherTab": "This display is active in another tab.",
   "conn.noWebRTC": "This browser does not support WebRTC.",
+  "conn.localTakeover": "Local control resumed. The remote session has ended.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
   "conn.sessionLocked": "Windows is locked. Unlock it on the host or enable Remote Unlock.",

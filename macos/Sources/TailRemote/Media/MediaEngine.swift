@@ -34,6 +34,43 @@ struct MediaTransportSessionSnapshot {
 final class MediaEngine {
     private let backend: TailRTCBackend
     private var sessions: [String: ActiveSession] = [:]
+    private var panel: LockPanel?
+    private var retiringPanel: LockPanel?
+    private(set) var controlEpoch = UUID().uuidString
+
+    // A page retains its initial epoch across network changes, ICE restarts
+    // and foregrounding. It cannot revive a session after local takeover.
+    func validateOffer(_ epoch: String?) throws {
+        guard epoch == controlEpoch, retiringPanel?.running != true else {
+            throw LocalTakeover()
+        }
+    }
+
+    struct LocalTakeover: Error {}
+
+    #if DEBUG
+    // Offline test reservation. It never negotiates a connection or captures.
+    func reserveForTakeoverTest(id: String, direct: Bool) throws {
+        let transport = try backend.makeSession()
+        sessions[id] = ActiveSession(transport: transport, capture: MediaCapture(transport: transport),
+                                     displayID: 0, viewer: nil, direct: direct, ownerClientIP: "127.0.0.2")
+    }
+    #endif
+
+    func takeOverLocally() {
+        // MainActor, no suspension: revoke old offers including those still
+        // resolving peers, then close *every* active and negotiating session.
+        controlEpoch = UUID().uuidString
+        retiringPanel = panel
+        let ending = Array(sessions.values)
+        for session in ending { session.sendMessage("local-takeover") }
+        for session in ending { session.shutdown() }
+        sessions.removeAll()
+        // updateActivity closes the helper lifetime pipe after transport.close()
+        // returned for every session. Only then can the helper restore RGB.
+        updateActivity()
+        if !ending.isEmpty { onAllSessionsClosed?() }
+    }
     private var activity: NSObjectProtocol?
     private nonisolated(unsafe) var screenWakeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var displayReconfigRegistered = false
@@ -128,6 +165,8 @@ final class MediaEngine {
         PlatformPower.setSessionActive(!sessions.isEmpty)
         onSessionCountChanged?(sessions.count)
         if sessions.isEmpty {
+            panel?.stop()
+            panel = nil
             stopDisplayObservers()
             if let token = activity {
                 ProcessInfo.processInfo.endActivity(token)
@@ -216,8 +255,9 @@ final class MediaEngine {
         return .forbidden
     }
 
-    func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
+    func answer(controlEpoch: String, sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
                 preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false) async throws -> (sessionID: String, sdp: String) {
+        try validateOffer(controlEpoch)
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
@@ -253,6 +293,22 @@ final class MediaEngine {
                 }
             }
             guard sessions[id] != nil else { throw MediaError("Session closed.") }
+
+            try await SessionLockGate.secure()
+            guard sessions[id] === session else { throw MediaError("Session closed.") }
+            if panel == nil {
+                let child = try LockPanel()
+                child.lockedForTakeover = { [weak self, weak child] in
+                    guard let self, let child, self.panel === child else { return }
+                    self.takeOverLocally()
+                }
+                child.failed = child.lockedForTakeover
+                panel = child
+            }
+            guard let panel else { throw MediaError("Missing privacy helper.") }
+            try await panel.waitForCover()
+            guard sessions[id] === session else { throw MediaError("Session closed.") }
+            try SessionLockGate.requireLocked()
 
             // Reproducible comparison arm. User sessions use WebRTC's live estimate.
             #if !TAILREMOTE_RELEASE_APP
@@ -383,10 +439,10 @@ final class MediaEngine {
     }
 
     func close(sessionID: String) {
-        let removed = sessions.removeValue(forKey: sessionID)
-        removed?.shutdown()
+        guard let removed = sessions.removeValue(forKey: sessionID) else { return }
+        removed.shutdown()
         updateActivity()
-        if removed != nil && sessions.isEmpty {
+        if sessions.isEmpty {
             onAllSessionsClosed?()
         }
     }
@@ -458,6 +514,7 @@ private final class ActiveSession {
                     }
                     throw MediaError("Session closed.")
                 }
+                try SessionLockGate.requireLocked()
                 try await stream.startCapture()
                 if self.closed {
                     try? await stream.stopCapture()
@@ -482,7 +539,8 @@ private final class ActiveSession {
     }
 
     func waitUntilPrepared() async throws {
-        try await prepareTask?.value
+        guard let prepareTask else { throw MediaError("Capture not authorized yet.") }
+        try await prepareTask.value
     }
 
     func restartCapture() async {
@@ -562,6 +620,9 @@ private final class ActiveSession {
     }
 
     func wireCallbacks() {
+        capture.deniedFirstPicture = { [weak self] in
+            Task { @MainActor [weak self] in self?.didFinish?() }
+        }
         capture.didStop = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, !self.closed else { return }

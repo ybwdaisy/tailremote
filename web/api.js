@@ -76,3 +76,24 @@ export async function api(path, method = 'GET', body, { signal } = {}) {
   }
   return data;
 }
+
+// Pin the page's generation across background/foreground and automatic
+// reconnects. Never refresh it from a routine status poll.
+export function viewerEpoch(storage) {
+  const key = 'tailremote.lock.controlEpoch';
+  let pinned;
+  try { pinned = storage?.getItem(key); } catch {}
+  return {
+    pin(value) {
+      if (!pinned && value) {
+        pinned = value;
+        try { storage?.setItem(key, pinned); } catch {}
+      }
+      return pinned;
+    },
+    manualReconnect() {
+      pinned = undefined;
+      try { storage?.removeItem(key); } catch {}
+    },
+  };
+}

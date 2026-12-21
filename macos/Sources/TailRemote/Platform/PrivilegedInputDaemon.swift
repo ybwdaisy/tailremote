@@ -8,9 +8,9 @@ import SystemConfiguration
 /// Manages the embedded SMAppService LaunchDaemon used to inject HID events on the macOS Lock Screen.
 @MainActor
 enum PrivilegedDaemonService {
-    static let plistName = "com.reddawn.tailremote.daemon.plist"
-    nonisolated static let socketDirectory = "/var/run/tailremote"
-    nonisolated static let socketPath = "/var/run/tailremote/input.sock"
+    static let plistName = "local.tailremote.lock.daemon.plist"
+    nonisolated static let socketDirectory = "/var/run/tailremote-lock"
+    nonisolated static let socketPath = "/var/run/tailremote-lock/input.sock"
 
     static var service: SMAppService {
         SMAppService.daemon(plistName: plistName)
@@ -361,7 +361,7 @@ enum PrivilegedInputDaemon {
         )
         guard let store = SCDynamicStoreCreate(
             nil,
-            "com.reddawn.tailremote.daemon.console-monitor" as CFString,
+            "local.tailremote.lock.daemon.console-monitor" as CFString,
             { store, _, info in
                 guard let info else { return }
                 let registry = Unmanaged<ActiveClientRegistry>.fromOpaque(info).takeUnretainedValue()
@@ -416,9 +416,9 @@ enum PrivilegedInputDaemon {
         chmod(path, 0o666)
         NSLog("TailRemote daemon: listening on %@", path)
 
-        let acceptQueue = DispatchQueue(label: "com.reddawn.tailremote.daemon.accept", qos: .userInteractive)
-        let monitorQueue = DispatchQueue(label: "com.reddawn.tailremote.daemon.console-monitor", qos: .userInteractive)
-        let clientQueue = DispatchQueue(label: "com.reddawn.tailremote.daemon.client", qos: .userInteractive, attributes: .concurrent)
+        let acceptQueue = DispatchQueue(label: "local.tailremote.lock.daemon.accept", qos: .userInteractive)
+        let monitorQueue = DispatchQueue(label: "local.tailremote.lock.daemon.console-monitor", qos: .userInteractive)
+        let clientQueue = DispatchQueue(label: "local.tailremote.lock.daemon.client", qos: .userInteractive, attributes: .concurrent)
         let clientRegistry = ActiveClientRegistry()
         let consoleMonitor = startConsoleUserMonitor(registry: clientRegistry, queue: monitorQueue)
         acceptQueue.async {
@@ -496,7 +496,7 @@ enum PrivilegedInputDaemon {
     private static func handleClient(_ fd: Int32, peerUID: uid_t, registry: ActiveClientRegistry) {
         let store = peerUID == 0
             ? nil
-            : SCDynamicStoreCreate(nil, "com.reddawn.tailremote.daemon" as CFString, nil, nil)
+            : SCDynamicStoreCreate(nil, "local.tailremote.lock.daemon" as CFString, nil, nil)
         var sessions: [String: PlatformInputSession] = [:]
         processClientStream(
             fd: fd,

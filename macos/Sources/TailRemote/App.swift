@@ -7,6 +7,18 @@ import ServiceManagement
 @MainActor
 enum TailRemoteApp {
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--privacy-smoke" {
+            Task { @MainActor in
+                do { try await PrivacySmoke.run(); exit(0) }
+                catch { print("FAILED: \(error.localizedDescription)"); exit(1) }
+            }
+            RunLoop.main.run()
+            return
+        }
+        if CommandLine.arguments.dropFirst().first == "--privacy-check" {
+            SessionLockGate.probe()
+            return
+        }
         if CommandLine.arguments.contains("--daemon") {
             PrivilegedInputDaemon.run()
         }
@@ -79,23 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == AEKeyword(keyAELaunchedAsLogInItem)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = Self.makeStatusBarIcon()
-        statusItem.button?.toolTip = "TailRemote"
+        statusItem.button?.toolTip = "TailRemote Lock"
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-
-        let defaults = UserDefaults.standard
-        if !uiTestMode && !defaults.bool(forKey: "ConfiguredLoginItem") {
-            let loginItem = SMAppService.mainApp
-            do {
-                if loginItem.status != .enabled && loginItem.status != .requiresApproval {
-                    try loginItem.register()
-                }
-                defaults.set(true, forKey: "ConfiguredLoginItem")
-            } catch {
-                NSLog("TailRemote login item: %@", error.localizedDescription)
-            }
-        }
 
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")
         let transfer = host.transfer
@@ -181,7 +180,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     catch { self.host.displayError = error.localizedDescription }
                     self.mainWindow?.model.refreshLocal()
                 }
-                self.updater.startAutomaticChecks()
                 self.startTailnetObservers()
                 await self.connectTailnet()
             } catch {
@@ -199,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
-    private let pathMonitorQueue = DispatchQueue(label: "com.reddawn.tailremote.path-monitor", qos: .utility)
+    private let pathMonitorQueue = DispatchQueue(label: "local.tailremote.lock.path-monitor", qos: .utility)
     private var lastNetworkPathStatus: NWPath.Status?
 
     private func startTailnetObservers() {

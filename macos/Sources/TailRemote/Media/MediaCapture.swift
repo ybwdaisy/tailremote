@@ -70,6 +70,11 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     var trace: FrameTrace?
     #endif
     var didStop: (() -> Void)?
+    var deniedFirstPicture: (() -> Void)?
+    private var firstGate = FirstPictureGate()
+    var smokeTestOnly = false
+    private var observedFrame = false
+    var didObserveFrame: Bool { queue.sync { observedFrame } }
 
     // Capture-queue state.
     private static let settleIntervalsMs = [28, 35, 45, 55, 65, 80, 95, 110, 120]
@@ -597,6 +602,15 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 trace?.append("\(Double(stamp.value) / 1_000_000),\(entered),0,\(status),\(displayed)")
                 #endif
                 return
+            }
+            guard firstGate.allow() else {
+                deniedFirstPicture?()
+                deniedFirstPicture = nil
+                return
+            }
+            if smokeTestOnly {
+                observedFrame = true
+                return // Never encode, transmit, cache or persist test pixels.
             }
             Self.tagColorSpace(image, wideGamut: queueWideGamut)
             if awaitingFirstPicture { firstPictureBuffer = image }

@@ -319,6 +319,7 @@ function startViewer() {
     try {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
+      session.pinEpoch(status.controlEpoch);
       host = status;
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();
@@ -531,7 +532,7 @@ function startViewer() {
   };
   $('switchDirection').onclick = () => session.connect(true);
   $('keepDirection').onclick = () => overlay.showConnection(t('conn.kept'), true);
-  $('reconnect').onclick = load;
+  $('reconnect').onclick = () => { session.manualReconnect(); load(); };
   $('dataSaverButton').onclick = () => {
     if (overlay.hostUpdating || !display || !prefs) return;
     session.resetStartupRecovery();

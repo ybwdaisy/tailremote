@@ -1,3 +1,5 @@
+> **TailRemote Lock for macOS** · [Build and usage](LOCK.md) · This branch uses private HTTPS port 7444 and a three-minute remote idle timeout. Use `macos/build-lock.sh`. The upstream instructions below describe the original application.
+
 <div align="center">
 
 <br />

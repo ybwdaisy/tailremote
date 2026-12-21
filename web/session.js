@@ -1,6 +1,6 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
-import { api, getClientId } from './api.js';
+import { api, getClientId, viewerEpoch } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
@@ -139,6 +139,9 @@ export function initSession({
   const video = $('screen');
   const stage = $('stage');
   const panel = $('panel');
+  let storage;
+  try { storage = window.sessionStorage; } catch {}
+  const epoch = viewerEpoch(storage);
   let version = 0;
   let connectOverlayTimer;
   let autoReconnectTimer = null;
@@ -379,6 +382,12 @@ export function initSession({
           await onDisplayConfigChanged();
           return;
         }
+        if (data === 'local-takeover') {
+          suppressAutoReconnect = true;
+          stopSession();
+          ov()?.showConnection(t('conn.localTakeover'), true);
+          return;
+        }
         if (data === 'direction-switched' || data === 'session-replaced') directionSwitched(data === 'session-replaced' ? t('conn.lost') : t('conn.directionSwitched'));
       };
       const stream = new MediaStream();
@@ -600,6 +609,7 @@ export function initSession({
         audio: prefs.audio,
         showCursor: false,
         clientId: getClientId(),
+        controlEpoch: epoch.pin(host.controlEpoch),
       };
       if (prefs.dataSaver) request.maxBitrateMbps = 3;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;
@@ -634,6 +644,10 @@ export function initSession({
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
         ov()?.showAuth();
+      } else if (error.code === 'local-takeover') {
+        suppressAutoReconnect = true;
+        stopSession();
+        ov()?.showConnection(t('conn.localTakeover'), true);
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
@@ -752,6 +766,8 @@ export function initSession({
 
   return {
     get current() { return current; },
+    pinEpoch: epoch.pin,
+    manualReconnect: epoch.manualReconnect,
     getConnStates: () => ({ ice: lastIceState, conn: lastConnState }),
     getRtcStats: () => lastRtcStats,
     snapshotRtcStats,

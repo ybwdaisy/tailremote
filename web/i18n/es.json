@@ -45,6 +45,7 @@
   "conn.noDisplay": "No hay ninguna pantalla conectada en este dispositivo.",
   "conn.noWebRTC": "Este navegador no es compatible con WebRTC.",
   "conn.activeOtherTab": "Esta pantalla está activa en otra pestaña.",
+  "conn.localTakeover": "Se retomó el control local. La sesión remota ha finalizado.",
   "conn.directionSwitched": "El control cambió al otro escritorio.",
   "conn.lost": "Conexión perdida.",
   "conn.sessionLocked": "Windows está bloqueado. Desbloquéalo en el host o activa el desbloqueo remoto.",

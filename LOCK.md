@@ -1,0 +1,37 @@
+# TailRemote Lock for macOS
+
+This branch adapts [TailRemote v2.3.1](https://github.com/LewisOrton/tailremote/tree/v2.3.1) for a single external display. The upstream license and third-party notices apply. The fork is independent of the upstream project.
+
+## Session behavior
+
+- Each new remote desktop offer requires confirmation that macOS has locked. The host verifies a stable lock and a software blackout before negotiation. It checks again before capture and before accepting the first image. Failure to confirm blocks the stream.
+- The display helper changes the color transfer table of one supported external monitor. It does not turn off the monitor. The vendor and model filter in `macos/Privacy/Panel.h` is deliberately narrow. Do not rely on privacy for other or additional displays.
+- After **180 seconds** without input in an unlocked remote session, the Mac locks and the display stays covered. The connection remains available. Normal local use has no timer from this application.
+- Physical input takes priority. The Bluetooth mouse filter matches hardware reports to pointer activity, rejects small oscillations and treats deliberate motion, clicks and scrolling as takeover signals. Keyboard input does not require pointer movement. The helper does not log input content.
+- On takeover, the helper keeps the display covered while confirming lock. The host invalidates old offers and closes all of its desktop transports. The helper checks lock again before restoring the panel. Old tabs require manual reconnect. Closing the last viewer also locks before restoring.
+- This policy applies to this host only. Other screen-sharing services and separate installations remain independent. Locking the desktop does not replace network access controls.
+
+## Build and run
+
+Use a Mac with Xcode tools and CMake. From the repository root run
+
+```sh
+bash tailrtc/scripts/build_mbedtls_min.sh
+bash macos/build-lock.sh
+```
+
+Copy the resulting `macos/dist/TailRemote Lock.app` to Applications. The build uses an ad hoc signature. Rebuilding may require renewed screen capture and accessibility approvals. Enable login launch in the app if desired. Use the private Tailscale HTTPS address displayed by the app on port 7444. The local listener is on loopback port 17582. Automatic upstream installation and updates are disabled on this branch.
+
+The lock call relies on a private macOS API. Validate lock, takeover, timeout and restoration locally after OS updates before relying on unattended access.
+
+## Checks
+
+```sh
+node --test tests/local-takeover.test.mjs tests/client-id.test.mjs tests/i18n.test.mjs tests/rtc-stats.test.mjs
+cd macos
+TAILREMOTE_SKIP_WEBRTC=1 swift test --filter 'LocalTakeoverTests|SessionLockGateTests|PlatformPowerTests|testEvaluateServeConfig'
+"dist/TailRemote Lock.app/Contents/Helpers/LockPanel" --self-test
+"dist/TailRemote Lock.app/Contents/MacOS/TailRemote" --privacy-check
+```
+
+The optional `--privacy-smoke` command on the app executable performs a real lock and briefly blanks the monitor. Use only while physically present with no active sessions. It discards the first captured buffer without encoding it and leaves the Mac locked.

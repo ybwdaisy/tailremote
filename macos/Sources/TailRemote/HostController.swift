@@ -92,7 +92,7 @@ final class HostController {
         if let enabled { next.enabled = enabled }
         if let port {
             guard port >= 1024, port != TSAccess.localPort, port != UInt16(TSAccess.remotePort) else {
-                throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
+                throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7444 and 17582).", status: 400)
             }
             next.port = port
         }
@@ -300,6 +300,7 @@ final class HostController {
             "screenRecording": permissions["screen"] ?? false,
             "accessibility": permissions["control"] ?? false,
             "launchAtLogin": SMAppService.mainApp.status == .enabled,
+            "controlEpoch": media.controlEpoch,
             "connections": media.sessionCount, "sessions": sessions,
             "displays": displays.list(),
             "codecs": media.supportedCodecs, "localSettings": req.local,
@@ -371,6 +372,7 @@ final class HostController {
     }
 
     private struct ParsedOffer {
+        let controlEpoch: String
         let sdp: String
         let display: CGDirectDisplayID
         let fps: Int
@@ -388,7 +390,6 @@ final class HostController {
 
     @inline(never)
     private func parseOffer(_ req: HostRequest) throws -> ParsedOffer {
-        PlatformPower.wakeDisplay()
         let o = try JSONObject.decode(req.body)
         guard let sdp = o["sdp"] as? String,
               let displayID = o["displayID"] as? String,
@@ -396,6 +397,9 @@ final class HostController {
               let audio = JSONObject.bool(o, "audio") else {
             throw PlatformError("Invalid offer payload.", status: 400)
         }
+        let epoch = o["controlEpoch"] as? String
+        try media.validateOffer(epoch)
+        PlatformPower.wakeDisplay()
         guard let display = displays.resolve(displayID) else {
             throw PlatformError("This display is unavailable.", status: 404)
         }
@@ -421,6 +425,7 @@ final class HostController {
         let rawClientID = try JSONObject.optString(o, "clientId")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let clientID: String? = rawClientID.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
         return ParsedOffer(
+            controlEpoch: media.controlEpoch,
             sdp: sdp, display: display, fps: fps, audio: audio,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hevcLevel: hevcLevel,
@@ -462,7 +467,7 @@ final class HostController {
                 viewer = link.viewer
             }
             let result = try await media.answer(
-                sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
+                controlEpoch: parsed.controlEpoch, sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hevcLevel: parsed.hevcLevel,
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
@@ -471,6 +476,8 @@ final class HostController {
                 switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]
+        } catch let takeover as MediaEngine.LocalTakeover {
+            throw takeover
         } catch {
             media.lastSessionError = error.localizedDescription
             throw error
@@ -727,6 +734,8 @@ final class HostController {
                 throw PlatformError("Unknown endpoint.", status: 404)
             }
             return try .json(response)
+        } catch is MediaEngine.LocalTakeover {
+            return .error("Local control resumed. Reconnect manually.", status: 409, code: "local-takeover")
         } catch is ReverseControlActive {
             return .error("Another device is already controlling this host.", status: 409, code: "reverse-control")
         } catch let error as PlatformError {

@@ -83,7 +83,7 @@ final class PlatformDisplays {
 
     init(settingsURL: URL? = nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        file = settingsURL ?? support.appending(path: "TailRemote/settings.json")
+        file = settingsURL ?? support.appending(path: "TailRemoteLock/settings.json")
     }
 
     @inline(never)

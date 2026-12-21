@@ -45,6 +45,7 @@
   "conn.noDisplay": "Nenhuma tela conectada neste dispositivo.",
   "conn.noWebRTC": "Este navegador não oferece suporte a WebRTC.",
   "conn.activeOtherTab": "Esta tela está ativa em outra aba.",
+  "conn.localTakeover": "O controle local foi retomado. A sessão remota foi encerrada.",
   "conn.directionSwitched": "Controle alternado para o outro computador.",
   "conn.lost": "Conexão perdida.",
   "conn.sessionLocked": "O Windows está bloqueado. Desbloqueie no host ou ative o Desbloqueio Remoto.",

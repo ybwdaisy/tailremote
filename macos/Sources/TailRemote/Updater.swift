@@ -37,7 +37,7 @@ final class AppUpdater {
     ) {
         self.makeSessionConfiguration = makeSessionConfiguration
         self.executableURLProvider = executableURLProvider
-        self.cachedInitialVersion = InstalledAppBundle.resolve(executableURL: executableURLProvider())?.version
+        self.cachedInitialVersion = nil // The isolated build must never install an upstream update.
     }
 
     func remoteStatusPayload() -> [String: Any] {
@@ -80,7 +80,7 @@ final class AppUpdater {
     private var activeCancel: (() -> Void)?
 
     private func resolveInstalledApp() -> InstalledAppBundle? {
-        InstalledAppBundle.resolve(executableURL: executableURLProvider())
+        nil // The isolated build must never install an upstream update.
     }
 
     private func requireInstalledApp() throws -> InstalledAppBundle {
@@ -747,7 +747,7 @@ extension AppUpdater {
         plist="$app/Contents/Info.plist"
         [ -f "$plist" ] && [ ! -L "$plist" ] || return 1
         bid=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist" 2>/dev/null) || return 1
-        [ "$bid" = "com.reddawn.tailremote" ] || return 1
+        [ "$bid" = "local.tailremote.lock" ] || return 1
         ptype=$(/usr/libexec/PlistBuddy -c "Print :CFBundlePackageType" "$plist" 2>/dev/null) || return 1
         [ "$ptype" = "APPL" ] || return 1
         exec_name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$plist" 2>/dev/null) || return 1
