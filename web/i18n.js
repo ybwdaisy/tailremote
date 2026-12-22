@@ -17,10 +17,97 @@ const DEFAULT_CDN_BASE = 'https://dl.tailremote.com/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
 const STORAGE_PREFIX = 'tailremote.i18n.';
 
+// The upstream CDN and cached packs do not contain this fork's controls.
+const LOCK_LABELS = {
+  "de": {
+    "conn.localTakeover": "Lokale Steuerung übernommen. Die Remote-Sitzung wurde beendet.",
+    "hud.coding": "Code",
+    "hud.buffer": "Puffer {ms} ms",
+    "hud.decode": "Dekodierung {ms} ms",
+    "panel.autoMatch": "Beim Verbinden anpassen",
+    "panel.coding": "Code mit niedriger Latenz",
+    "panel.codingDesc": "Weniger Videopuffer für schnellere Rückmeldung beim Tippen. Bei Netzschwankungen kann das Bild ruckeln.",
+    "panel.codingUnsupported": "Dieser Browser konnte den Videopuffer nicht anpassen."
+  },
+  "es": {
+    "conn.localTakeover": "Se retomó el control local. La sesión remota ha finalizado.",
+    "hud.coding": "Código",
+    "hud.buffer": "Búfer {ms} ms",
+    "hud.decode": "Decodificación {ms} ms",
+    "panel.autoMatch": "Ajustar al conectar",
+    "panel.coding": "Código de baja latencia",
+    "panel.codingDesc": "Reduce el búfer de vídeo para agilizar la respuesta al escribir. Si la red es inestable, puede haber saltos.",
+    "panel.codingUnsupported": "El navegador no pudo ajustar el búfer de vídeo."
+  },
+  "fr": {
+    "conn.localTakeover": "Le contrôle local a repris. La session distante est terminée.",
+    "hud.coding": "Code",
+    "hud.buffer": "Tampon {ms} ms",
+    "hud.decode": "Décodage {ms} ms",
+    "panel.autoMatch": "Adapter à la connexion",
+    "panel.coding": "Code à faible latence",
+    "panel.codingDesc": "Réduit la mise en mémoire tampon pour accélérer la réponse à la frappe. Une connexion instable peut provoquer des saccades.",
+    "panel.codingUnsupported": "Ce navigateur n’a pas pu régler le tampon vidéo."
+  },
+  "ja": {
+    "conn.localTakeover": "Mac のローカル操作が再開されたため、リモート接続を終了しました。",
+    "hud.coding": "コード",
+    "hud.buffer": "バッファ {ms} ms",
+    "hud.decode": "デコード {ms} ms",
+    "panel.autoMatch": "接続時に自動調整",
+    "panel.coding": "低遅延コーディング",
+    "panel.codingDesc": "映像のバッファを減らして入力の反映を早めます。回線が不安定だと映像が途切れることがあります。",
+    "panel.codingUnsupported": "このブラウザーでは映像バッファの設定を適用できませんでした。"
+  },
+  "ko": {
+    "conn.localTakeover": "로컬 제어가 재개되어 원격 연결이 종료되었습니다.",
+    "hud.coding": "코딩",
+    "hud.buffer": "버퍼 {ms} ms",
+    "hud.decode": "디코딩 {ms} ms",
+    "panel.autoMatch": "연결 시 자동 맞춤",
+    "panel.coding": "저지연 코딩",
+    "panel.codingDesc": "영상 버퍼를 줄여 입력 반응을 높입니다. 네트워크가 불안정하면 화면이 끊길 수 있습니다.",
+    "panel.codingUnsupported": "이 브라우저에서 영상 버퍼 설정을 적용하지 못했습니다."
+  },
+  "pt": {
+    "conn.localTakeover": "O controle local foi retomado. A sessão remota foi encerrada.",
+    "hud.coding": "Código",
+    "hud.buffer": "Buffer {ms} ms",
+    "hud.decode": "Decodificação {ms} ms",
+    "panel.autoMatch": "Ajustar ao conectar",
+    "panel.coding": "Código com baixa latência",
+    "panel.codingDesc": "Reduz o buffer de vídeo para agilizar a resposta à digitação. Uma rede instável pode causar travamentos.",
+    "panel.codingUnsupported": "O navegador não conseguiu ajustar o buffer de vídeo."
+  },
+  "zh-Hans": {
+    "conn.localTakeover": "Mac 已由本地接管，远程连接已断开。",
+    "hud.coding": "编程",
+    "hud.buffer": "缓冲 {ms} ms",
+    "hud.decode": "解码 {ms} ms",
+    "panel.autoMatch": "连接时自动匹配",
+    "panel.coding": "低延迟编程",
+    "panel.codingDesc": "减少视频缓冲，让打字反馈更快。网络波动时画面可能卡顿。",
+    "panel.codingUnsupported": "当前浏览器未能应用低延迟缓冲设置。"
+  },
+  "zh-Hant": {
+    "conn.localTakeover": "Mac 已由本機接管，遠端連線已中斷。",
+    "hud.coding": "編程",
+    "hud.buffer": "緩衝 {ms} ms",
+    "hud.decode": "解碼 {ms} ms",
+    "panel.autoMatch": "連線時自動匹配",
+    "panel.coding": "低延遲編程",
+    "panel.codingDesc": "減少視訊緩衝，讓打字回應更快。網路不穩時畫面可能卡頓。",
+    "panel.codingUnsupported": "目前的瀏覽器無法套用低延遲緩衝設定。"
+  }
+};
+
 const EN_DICT = {
   "stage.aria": "Remote desktop",
   "hud.connecting": "Connecting…",
   "hud.waiting": "Waiting…",
+  "hud.coding": "Coding",
+  "hud.buffer": "Buffer {ms} ms",
+  "hud.decode": "Decode {ms} ms",
   "hud.loss": "{pct}% loss",
   "net.slowHint": "Slow connection",
   "net.slowHintCheckRelay": "Slow connection · Check relay in Stream",
@@ -103,6 +190,10 @@ const EN_DICT = {
   "panel.auto": "Maxxing",
   "panel.dataSaver": "Data Saver",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
+  "panel.autoMatch": "Match on connect",
+  "panel.coding": "Low-latency coding",
+  "panel.codingDesc": "Reduce video buffering for faster typing feedback. Unstable networks may stutter.",
+  "panel.codingUnsupported": "This browser could not apply the video buffer setting.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",
   "panel.on": "On",
@@ -318,7 +409,7 @@ if (currentLang !== 'en') {
 
 export function t(key, vars) {
   const table = packs[currentLang];
-  let text = (table && table[key]) ?? (Object.prototype.hasOwnProperty.call(EN_DICT, key) ? EN_DICT[key] : key);
+  let text = LOCK_LABELS[currentLang]?.[key] ?? (table && table[key]) ?? (Object.prototype.hasOwnProperty.call(EN_DICT, key) ? EN_DICT[key] : key);
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       text = text.replaceAll('{' + k + '}', String(v));

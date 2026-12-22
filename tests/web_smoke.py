@@ -58,6 +58,15 @@ def main() -> int:
         profile_dir.mkdir()
 
         shutil.copytree(WEB_SRC_DIR, web_dir)
+        # Include the production controller in the temporary harness even when esbuild bundles modules.
+        with (web_dir / "app.js").open("a") as fixture:
+            fixture.write("\nimport { createJitterBufferController as smokeJb } from './codec.js'; window.__smokeJb = smokeJb;\n")
+        # Drive the real one-shot video-ready path only in the isolated mock viewer.
+        session_js = web_dir / "session.js"
+        marker = "await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });"
+        session_js.write_text(session_js.read_text().replace(
+            marker, "if (display.id === 'auto-1' && session.id === 'smoke-1' && !answer.sdp) { window.__smokeFrame = markFirstFrameReady; return; } " + marker,
+        ))
         subprocess.run([sys.executable, str(MINIFY_SCRIPT), str(web_dir)], check=True)
 
         status_state = dict(MOCK_STATUS)
@@ -97,6 +106,10 @@ def main() -> int:
             cdp.call("Runtime.enable", session_id=session_id)
             cdp.call("Network.enable", session_id=session_id)
 
+            # macOS Chrome can inherit system languages despite --lang=en-US.
+            cdp.call("Page.addScriptToEvaluateOnNewDocument", {
+                "source": "Object.defineProperty(navigator, 'languages', {get: () => ['en-US']});"
+            }, session_id=session_id)
             cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"}, session_id=session_id)
 
             # Wait for app.js to boot, fetch /api/status, and render the no-display state
@@ -255,6 +268,40 @@ def main() -> int:
             if fwd_check["path"] != "/display/disp-1" or fwd_check["pops"] != 0 or fwd_check["el"] not in ("stage", "screen"):
                 raise RuntimeError(f"Mouse Forward button triggered unexpected browser navigation: {fwd_check!r}")
 
+            # Verify the viewer toggle and a native browser receiver without connecting to a desktop.
+            coding_ok = cdp.evaluate(
+                """(async () => {
+                  const createJitterBufferController = window.__smokeJb;
+                  const pc = new RTCPeerConnection({iceServers: []});
+                  try {
+                    const receiver = pc.addTransceiver('video', {direction: 'recvonly'}).receiver;
+                    const jb = createJitterBufferController(pc, () => true);
+                    jb.setReceiver(receiver);
+                    const quality = document.getElementById('qualityButton');
+                    const prefs = () => JSON.parse(localStorage.getItem('tailremote.display.disp-1') || '{}');
+                    quality.click();
+                    const buttons = document.querySelectorAll('#codingMode button');
+                    const initiallyOn = buttons[1].getAttribute('aria-pressed') === 'true';
+                    buttons[1].click();
+                    const saved = prefs();
+                    jb.setCoding(saved.coding);
+                    const applied = jb.codingApplied &&
+                      (receiver.jitterBufferTarget === 0 || receiver.playoutDelayHint === 0);
+                    buttons[0].click();
+                    jb.setCoding(prefs().coding);
+                    quality.click();
+                    return { initiallyOn, applied, saved: saved.coding === true,
+                      reverted: !jb.codingApplied && prefs().coding === false,
+                      sameFps: prefs().fps === saved.fps && prefs().dataSaver === saved.dataSaver };
+                  } finally {
+                    pc.close();
+                  }
+                })()""",
+                session_id,
+            )
+            if not coding_ok or not all(coding_ok.values()):
+                raise RuntimeError(f"Coding mode regression: {coding_ok!r}")
+
             panel_ok = cdp.evaluate(
                 """(() => {
                   const panel = document.getElementById('panel');
@@ -391,6 +438,33 @@ def main() -> int:
                 })()""",
                 session_id,
             )
+
+            # Auto Match uses the same logical size at 2x, only once after a decoded frame.
+            status_state.update(platform="macos", connections=1, sessions=[{"id": "smoke-1"}])
+            status_state["displays"] = [{
+                "id": "auto-1", "name": "Desktop", "primary": True, "isVirtual": False,
+                "width": 1280, "height": 800, "pixelWidth": 1280, "pixelHeight": 800,
+                "modes": [[1280, 800, 1], [1280, 800, 2]],
+            }]
+            mode_requests.clear()
+            cdp.evaluate("window.__smokeFrame = null", session_id)
+            load_display_and_open_panel("auto-1")
+            wait_until(lambda: cdp.evaluate("!!window.__smokeFrame", session_id), "No mock video")
+            if mode_requests or not cdp.evaluate(
+                """document.querySelectorAll('#autoMatchMode button')[1]?.getAttribute('aria-pressed') === 'true'""", session_id
+            ):
+                raise RuntimeError("Auto Match default or frame gate failed")
+            cdp.evaluate("window.__smokeFrame(); window.__smokeFrame()", session_id)
+            wait_until(lambda: len(mode_requests) >= 1 and read_match_state()["disabled"], lambda: f"Auto Match failed: {match_diag()!r}")
+            if mode_requests != [("/api/displays/auto-1/mode", {"width": 1280, "height": 800, "hiDPI": True})]:
+                raise RuntimeError(f"Unexpected automatic mode changes: {mode_requests!r}")
+            if not cdp.evaluate("""(() => {
+                document.querySelectorAll('#autoMatchMode button')[0].click();
+                return JSON.parse(localStorage.getItem('tailremote.display.auto-1')).autoMatch === false;
+            })()""", session_id):
+                raise RuntimeError("Did not persist automatic match opt-out")
+            cdp.evaluate("document.getElementById('displayButton').click()", session_id)
+            status_state.update(connections=0, sessions=[])
 
             # 1) Notched MacBook fullscreen against macOS host
             status_state["platform"] = "macos"
@@ -738,7 +812,37 @@ def main() -> int:
             }:
                 raise RuntimeError(f"Unexpected H.264 Main level check result: {codec_check!r}")
 
+            # iPadOS desktop browsing can have a fine pointer and a Macintosh UA.
+            # Simulate this branch with a fresh display preference in the temporary profile.
+            status_state.update(platform="macos", connections=1, sessions=[{"id": "smoke-1"}])
+            status_state["displays"] = [{
+                "id": "auto-1", "name": "Desktop", "primary": True, "isVirtual": False,
+                "width": 1280, "height": 800, "pixelWidth": 1280, "pixelHeight": 800,
+                "modes": [[1280, 800, 1], [1280, 800, 2]],
+            }]
+            mode_requests.clear()
+            cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+                Object.defineProperty(navigator, 'platform', {get: () => 'MacIntel'});
+                Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5});
+                Object.defineProperty(window, 'screen', {get: () => ({width:1280, height:800})});
+                Object.defineProperty(window, 'devicePixelRatio', {get: () => 2});
+                localStorage.removeItem('tailremote.display.auto-1');
+            """}, session_id=session_id)
+            cdp.evaluate("window.__smokeFrame = null", session_id)
+            cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"}, session_id=session_id)
+            wait_until(lambda: cdp.evaluate("!!window.__smokeFrame", session_id), "No tablet mock video")
+            tablet_ok = cdp.evaluate("""(() => {
+              window.__smokeFrame();
+              const button = document.getElementById('displayButton');
+              button.click();
+              const manualOnly = !!document.querySelector('#panel [data-match]') && !document.getElementById('autoMatchMode');
+              button.click();
+              document.getElementById('qualityButton').click();
+              return manualOnly && document.querySelectorAll('#codingMode button')[0]?.getAttribute('aria-pressed') === 'true';
+            })()""", session_id)
             time.sleep(0.15)
+            if not tablet_ok or mode_requests:
+                raise RuntimeError(f"Tablet defaults changed: {tablet_ok!r}, {mode_requests!r}")
 
             with diag.lock:
                 errors = (

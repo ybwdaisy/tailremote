@@ -205,6 +205,9 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/sessions/smoke-1/stats":
+            self._send_json({"id": "smoke-1"})
+            return
         if path == "/api/status":
             body = json.dumps(self.status_state).encode("utf-8")
             gate = self.race_hooks.get("stale_status_gate")

@@ -90,6 +90,48 @@ export function viewerMatchTarget(platform, { hiDPI, virtual = false } = {}) {
   return virtual ? normalizeMacVirtualTarget(target) : target;
 }
 
+export function isDesktopViewer(touchViewer, nav) {
+  // iPadOS can report a Mac user agent even when using an external mouse.
+  return !touchViewer && !/iPhone|iPad|iPod|Android/i.test(nav.userAgent || '') &&
+    !(nav.maxTouchPoints > 1 && (nav.platform === 'MacIntel' || /Macintosh/.test(nav.userAgent || '')));
+}
+
+export function viewerModePrefs(saved, desktop) {
+  const coding = typeof saved.coding === 'boolean' ? saved.coding : desktop;
+  return desktop ? { coding, autoMatch: saved.autoMatch !== false } : { coding };
+}
+
+export function matchesDisplayTarget(display, { width, height, hiDPI }) {
+  const scale = hiDPI ? 2 : 1;
+  return display.width === width && display.height === height &&
+    display.pixelWidth === width * scale && display.pixelHeight === height * scale;
+}
+
+function hasMode(display, width, height, hiDPI) {
+  return Array.isArray(display.modes) &&
+    display.modes.some(([w, h, scale]) => w === width && h === height && scale === (hiDPI ? 2 : 1));
+}
+
+// Use a fresh, single-viewer snapshot after video starts. Never force a nearby
+// resolution, create a virtual display or retry over a manual mode change.
+export async function autoMatchDisplay(sessionID, id, isCurrent, request = api) {
+  const version = getDisplayModeVersion();
+  if (!sessionID || !isCurrent()) return;
+  const status = await request('/api/status');
+  if (status.platform !== 'macos' || status.displayModes === false ||
+      status.connections !== 1 || status.sessions?.[0]?.id !== sessionID) return;
+  const display = status.displays?.find((d) => d.id === id);
+  if (!display || display.isVirtual) return;
+  const target = viewerMatchTarget('macos');
+  if (!hasMode(display, target.width, target.height, target.hiDPI) ||
+      matchesDisplayTarget(display, target) || version !== getDisplayModeVersion() || !isCurrent()) return;
+  bumpDisplayModeVersion();
+  const updated = await request('/api/displays/' + encodeURIComponent(id) + '/mode', 'POST', target);
+  if (version + 1 !== getDisplayModeVersion()) return;
+  bumpDisplayModeVersion();
+  if (updated?.id === id && isCurrent()) return updated;
+}
+
 export function resolveOfferMaxSize(touchViewer, display = null, dataSaver = false) {
   if (touchViewer) {
     const longCap = dataSaver ? 1920 : 3840;
@@ -135,7 +177,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
   const supportsMode = (w, h, hiDPI) =>
     display.isVirtual ||
     !Array.isArray(display.modes) ||
-    display.modes.some(([mw, mh, ms]) => mw === w && mh === h && ms === (hiDPI ? 2 : 1));
+    hasMode(display, w, h, hiDPI);
   const syncScaleButtons = () => {
     const activeScale = display ? hostScale() : matchScale();
     const checkScale = Boolean(display && !display.isVirtual && Array.isArray(display.modes));
@@ -157,11 +199,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
     const noPhysicalModes = !display.isVirtual && Array.isArray(display.modes) && display.modes.length === 0;
     box.hidden = noPhysicalModes;
     if (noPhysicalModes) return;
-    const matched =
-      display.width === width &&
-      display.height === height &&
-      display.pixelWidth === width * (hiDPI ? 2 : 1) &&
-      display.pixelHeight === height * (hiDPI ? 2 : 1);
+    const matched = matchesDisplayTarget(display, { width, height, hiDPI });
     const canMatch = supportsMode(width, height, hiDPI);
     if (!display.isVirtual && !canMatch) {
       match.hidden = true;

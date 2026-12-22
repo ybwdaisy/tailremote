@@ -380,3 +380,16 @@ test('all 8 external locale JSON packs load and apply cleanly', async () => {
     },
   );
 });
+
+test('Lock viewer labels remain translated with a cached upstream language pack', async () => {
+  const cache = createMemoryStorage();
+  const { I18N_VERSION } = await import(I18N_MODULE_URL);
+  cache.setItem('tailremote.i18n.zh-Hans.' + I18N_VERSION, JSON.stringify({ 'panel.on': '开' }));
+  await withEnv({ languages: ['zh-CN'], storage: cache }, async ({ mod }) => {
+    await mod.initLanguage();
+    assert.equal(mod.t('panel.autoMatch'), '连接时自动匹配');
+    assert.equal(mod.t('panel.coding'), '低延迟编程');
+    assert.equal(mod.t('hud.buffer', { ms: 11 }), '缓冲 11 ms');
+    assert.equal(mod.t('conn.localTakeover'), 'Mac 已由本地接管，远程连接已断开。');
+  });
+});

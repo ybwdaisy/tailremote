@@ -45,7 +45,6 @@
   "conn.noDisplay": "Kein Bildschirm an diesem Gerät angeschlossen.",
   "conn.noWebRTC": "Dieser Browser unterstützt kein WebRTC.",
   "conn.activeOtherTab": "Dieser Bildschirm ist in einem anderen Tab aktiv.",
-  "conn.localTakeover": "Lokale Steuerung übernommen. Die Remote-Sitzung wurde beendet.",
   "conn.directionSwitched": "Steuerung wurde auf den anderen Desktop übertragen.",
   "conn.lost": "Verbindung unterbrochen.",
   "conn.sessionLocked": "Windows ist gesperrt. Entsperre den Host oder aktiviere „Fernentsperrung“.",

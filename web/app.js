@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { viewerMatchTarget } from './display-mode.js';
+import { autoMatchDisplay, isDesktopViewer, matchesDisplayTarget, viewerMatchTarget, viewerModePrefs } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -60,6 +60,7 @@ function startViewer() {
   const touchViewer =
     matchMedia('(pointer: coarse)').matches ||
     (navigator.maxTouchPoints > 0 && matchMedia('(max-width: 1024px)').matches && !matchMedia('(pointer: fine)').matches);
+  const desktopViewer = isDesktopViewer(touchViewer, navigator);
   const phoneViewer = touchViewer && Math.min(screen.width, screen.height) < 600;
   document.body.classList.toggle('touch-mode', touchViewer);
   const stage = $('stage');
@@ -153,7 +154,9 @@ function startViewer() {
     const target = viewerMatchTarget(host?.platform);
     const curW = isWin ? (display.pixelWidth || display.width) : display.width;
     const curH = isWin ? (display.pixelHeight || display.height) : display.height;
-    const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
+    const mismatch = desktopViewer && host?.platform === 'macos' && !display.isVirtual
+      ? !matchesDisplayTarget(display, target)
+      : !phoneViewer && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
@@ -398,6 +401,7 @@ function startViewer() {
     } else {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
+    Object.assign(prefs, viewerModePrefs(saved, desktopViewer));
     prefs.hdr = Boolean(prefs.hdr);
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
@@ -449,6 +453,7 @@ function startViewer() {
         }
         if (!isSelectionCurrent(generation) || getCurrent() !== prevSession) return;
         session.claimTab(display.id);
+        prevSession.jitterBuffer?.setCoding(prefs.coding);
         prevSession.applyAudio?.();
         prevSession.sendRaw?.('request-keyframe');
         return;
@@ -503,6 +508,24 @@ function startViewer() {
     getPrefs,
     refreshSound,
     scheduleHide,
+    onVideoReady: async (active) => {
+      if (!desktopViewer || !prefs?.autoMatch || !display || display.isVirtual ||
+          host?.platform !== 'macos' || host.displayModes === false) return;
+      const generation = selectionGeneration;
+      const isCurrent = () => getCurrent() === active && isSelectionCurrent(generation) &&
+        prefs?.autoMatch && document.visibilityState === 'visible';
+      try {
+        const updated = await autoMatchDisplay(active.id, display.id, isCurrent);
+        if (!updated || !isCurrent()) return;
+        host.displays = host.displays.map((d) => d.id === updated.id ? updated : d);
+        setDisplay(updated);
+        refreshBadges();
+        zoom.setViewMode(prefs.view);
+        panels.syncDisplay(updated);
+      } catch {
+        // Matching is optional. Leave the stream running and manual controls available.
+      }
+    },
     onFirstFrame: () => {
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
@@ -610,6 +633,7 @@ function startViewer() {
     toolbar,
     zoom,
     touchViewer,
+    desktopViewer,
     input,
     getHost,
     setHost: (next) => {

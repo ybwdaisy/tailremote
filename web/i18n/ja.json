@@ -45,7 +45,6 @@
   "conn.noDisplay": "このデバイスにディスプレイが接続されていません。",
   "conn.noWebRTC": "このブラウザは WebRTC に対応していません。",
   "conn.activeOtherTab": "このディスプレイは別のタブで表示中です。",
-  "conn.localTakeover": "Mac のローカル操作が再開されたため、リモート接続を終了しました。",
   "conn.directionSwitched": "操作対象が相手のデスクトップに切り替わりました。",
   "conn.lost": "接続が切断されました。",
   "conn.sessionLocked": "Windows がロックされています。ホストでロック解除するか、リモートロック解除を有効にしてください。",

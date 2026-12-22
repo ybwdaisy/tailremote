@@ -5,6 +5,23 @@ import { formatNetworkPath } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
 
+// WebRTC reports cumulative seconds. Compare consecutive reports from the same
+// video stream so lifetime averages don't hide the effect of a live mode change.
+export function videoTiming(current, previous) {
+  if (!previous || current.id !== previous.id || current.ssrc !== previous.ssrc) return {};
+  function msPerFrame(time, count) {
+    const seconds = current[time] - previous[time];
+    const frames = current[count] - previous[count];
+    if (![current[time], previous[time], current[count], previous[count]].every(Number.isFinite)
+        || seconds < 0 || frames <= 0) return null;
+    return 1000 * seconds / frames;
+  }
+  return {
+    buffer: msPerFrame('jitterBufferDelay', 'jitterBufferEmittedCount'),
+    decode: msPerFrame('totalDecodeTime', 'framesDecoded'),
+  };
+}
+
 const redactToken = (s) => String(s ?? '').replace(/\btoken=[^\s&'"`,;)\]]+/gi, 'token=<redacted>');
 
 const TOUCH_CURSORS = {
@@ -432,7 +449,8 @@ export function initOverlay({
           lossPct = pktsDelta > 0 ? (dLost * 100) / pktsDelta : 0;
           framesDroppedDelta = Math.max(0, dropped - hudPrev.dropped);
         }
-        hudPrev = { session: curSession, now, bytes, recv, lost, dropped };
+        const timing = videoTiming(videoIn, hasDelta ? hudPrev.videoIn : null);
+        hudPrev = { session: curSession, now, bytes, recv, lost, dropped, videoIn };
         const fps = Number.isFinite(videoIn.framesPerSecond) ? Math.round(videoIn.framesPerSecond) : null;
         const rtt = Number.isFinite(pair?.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null;
         const barState =
@@ -469,11 +487,14 @@ export function initOverlay({
           }
         }
         if (!getPrefs()?.hud) return;
-        const relayLabel = hudPath.startsWith('relay:') ? formatNetworkPath(hudPath) : null;
+        const relayLabel = formatNetworkPath(hudPath);
         const parts = [
           codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
           fps !== null ? fps + ' fps' : null,
-          rtt !== null ? rtt + ' ms' : null,
+          rtt !== null ? 'RTT ' + rtt + ' ms' : null,
+          curSession.jitterBuffer?.codingApplied ? t('hud.coding') : null,
+          Number.isFinite(timing.buffer) ? t('hud.buffer', { ms: Math.round(timing.buffer) }) : null,
+          Number.isFinite(timing.decode) ? t('hud.decode', { ms: timing.decode.toFixed(1) }) : null,
           relayLabel,
           mbps !== null ? mbps.toFixed(1) + ' Mbps' : null,
           lossPct >= 0.1 ? t('hud.loss', { pct: lossPct.toFixed(1) }) : t('hud.loss', { pct: '0' }),
@@ -512,7 +533,7 @@ export function initOverlay({
       `ice=${session?.pc?.iceConnectionState || ice}`,
       `conn=${session?.pc?.connectionState || conn}`,
     ];
-    if (prefs) statusParts.push(`codec=${prefs.codec}, fps=${prefs.fps}, mode=${prefs.dataSaver ? 'dataSaver' : 'auto'}`);
+    if (prefs) statusParts.push(`codec=${prefs.codec}, fps=${prefs.fps}, mode=${prefs.dataSaver ? 'dataSaver' : 'auto'}, coding=${Boolean(prefs.coding)}`);
     if (host?.networkPath) statusParts.push(`path=${host.networkPath}`);
     if (host?.virtualDisplayDriverDisabled) statusParts.push('vdd=disabled');
     if (diag.hostErrorCode) statusParts.push(`hostCause=${diag.hostErrorCode}`);

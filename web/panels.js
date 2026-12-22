@@ -79,6 +79,7 @@ export function installPanels({
   toolbar,
   zoom,
   touchViewer,
+  desktopViewer,
   input,
   getHost,
   setHost,
@@ -426,6 +427,21 @@ export function installPanels({
           },
         );
       }
+      if (showModes && desktopViewer && hostSnapshot.platform === 'macos' && !getDisplay()?.isVirtual) {
+        const row = segmentedField(
+          controlsBox,
+          t('panel.autoMatch'),
+          [['off', t('panel.off')], ['on', t('panel.on')]],
+          getPrefs()?.autoMatch ? 'on' : 'off',
+          (value) => {
+            const prefs = getPrefs();
+            if (!prefs) return;
+            prefs.autoMatch = value === 'on';
+            save();
+          },
+        );
+        row.id = 'autoMatchMode';
+      }
       if (showModes) {
         modeHost = el('div', null, 'modeHost');
         controlsBox.append(modeHost);
@@ -542,6 +558,33 @@ export function installPanels({
       if (modeButtons[1]) modeButtons[1].setAttribute('aria-pressed', String(Boolean(isSaver)));
     };
     content.append(el('p', t('panel.streamModeDesc'), 'sub'));
+    const codingNote = el('p', null, 'sub');
+    const describeCoding = () => {
+      const buffer = getCurrent()?.jitterBuffer;
+      codingNote.textContent = t(getPrefs()?.coding && buffer && !buffer.codingApplied
+        ? 'panel.codingUnsupported' : 'panel.codingDesc');
+    };
+    const codingRow = segmentedField(
+      content,
+      t('panel.coding'),
+      [
+        ['off', t('panel.off')],
+        ['on', t('panel.on')],
+      ],
+      prefs.coding ? 'on' : 'off',
+      (value) => {
+        const currentPrefs = getPrefs();
+        if (!currentPrefs) return;
+        currentPrefs.coding = value === 'on';
+        getCurrent()?.jitterBuffer?.setCoding(currentPrefs.coding);
+        save();
+        describeCoding();
+        refreshHud();
+      },
+    );
+    codingRow.id = 'codingMode';
+    describeCoding();
+    content.append(codingNote);
     segmentedField(
       content,
       t('panel.statsHud'),
@@ -787,5 +830,5 @@ export function installPanels({
     }
   };
 
-  return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
+  return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver, syncDisplay: (d) => syncOpenDisplayPanel?.(d) };
 }

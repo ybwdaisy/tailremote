@@ -1,7 +1,7 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
 import { api, getClientId, viewerEpoch } from './api.js';
-import { resolveOfferMaxSize } from './display-mode.js';
+import { getDisplayModeVersion, resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import {
@@ -129,6 +129,7 @@ export function initSession({
   getPrefs,
   refreshSound,
   scheduleHide,
+  onVideoReady,
   onFirstFrame,
   onDisplayChange,
   getInput,
@@ -226,7 +227,7 @@ export function initSession({
 
   function retire(session, pageExit = false) {
     if (!session) return;
-    session.stopJb?.();
+    session.jitterBuffer?.stop();
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
@@ -328,6 +329,7 @@ export function initSession({
       };
       current = session;
       ov()?.startSlowConnectDiag(session);
+      const initialModeVersion = getDisplayModeVersion();
       const onDisplayConfigChanged = onDisplayChange(session);
       const directionSwitched = (reason = t('conn.directionSwitched')) => {
         if (current !== session) return;
@@ -400,6 +402,7 @@ export function initSession({
         const acknowledge = () => session.sendRaw('video-ready');
         if (channel.readyState === 'open') acknowledge();
         else channel.addEventListener('open', acknowledge, { once: true });
+        if (current === session && initialModeVersion === getDisplayModeVersion()) onVideoReady?.(session);
       };
       session.onFirstFrame = () => {
         if (video.srcObject === stream && video.videoWidth > 0) markFirstFrameReady();
@@ -530,8 +533,8 @@ export function initSession({
           }
         });
       };
-      const jb = createJitterBufferController(pc, () => current === session);
-      session.stopJb = jb.stop;
+      const jb = createJitterBufferController(pc, () => current === session, getPrefs()?.coding);
+      session.jitterBuffer = jb;
       pc.ontrack = ({ track, receiver }) => {
         if (current !== session) return;
         stream.addTrack(track);

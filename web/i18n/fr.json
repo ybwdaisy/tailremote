@@ -45,7 +45,6 @@
   "conn.noDisplay": "Aucun écran connecté sur cet appareil.",
   "conn.noWebRTC": "Ce navigateur ne prend pas en charge WebRTC.",
   "conn.activeOtherTab": "Cet écran est actif dans un autre onglet.",
-  "conn.localTakeover": "Le contrôle local a repris. La session distante est terminée.",
   "conn.directionSwitched": "Le contrôle a été transféré à l’autre bureau.",
   "conn.lost": "Connexion perdue.",
   "conn.sessionLocked": "Windows est verrouillé. Déverrouillez-le sur l’hôte ou activez le déverrouillage à distance.",

@@ -311,27 +311,39 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false)
   return { hevcLevel: preferHdr ? (verifiedMain10Level ?? verifiedMainLevel) : verifiedMainLevel };
 }
 
-export function createJitterBufferController(pc, isActive) {
+export function createJitterBufferController(pc, isActive, coding = false) {
   let videoReceiver = null;
-  let targetMs = null;
+  let adaptiveMs = null;
+  let appliedMs = null;
   let timer = null;
-  const apply = (ms) => {
-    if (!videoReceiver || targetMs === ms) return;
-    targetMs = ms;
-    if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000;
-    if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms;
-  };
-  const stop = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
+  let generation = 0;
+  const apply = () => {
+    if (!videoReceiver || !isActive()) return;
+    // Sample the adaptive target even in coding mode so switching back takes effect immediately.
+    // Zero requests the browser's minimum, not zero end-to-end latency.
+    const ms = coding ? 0 : adaptiveMs;
+    if (appliedMs === ms) return;
+    for (const key of ['jitterBufferTarget', 'playoutDelayHint']) {
+      if (!(key in videoReceiver)) continue;
+      try {
+        videoReceiver[key] = key === 'playoutDelayHint' && ms !== null ? ms / 1000 : ms;
+        appliedMs = ms;
+        return;
+      } catch {
+        // Some engines expose an unsupported setter. Fall back to the legacy hint.
+      }
     }
   };
-  const probe = async () => {
+  const stop = () => {
+    generation++;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const probe = async (epoch) => {
     if (!isActive() || !videoReceiver || pc.connectionState !== 'connected') return;
     try {
       const report = await pc.getStats();
-      if (!isActive()) return;
+      if (epoch !== generation || !isActive()) return;
       let pair = null;
       for (const r of report.values()) {
         if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
@@ -341,24 +353,37 @@ export function createJitterBufferController(pc, isActive) {
       }
       const rttMs = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
       if (rttMs !== null) {
-        if (rttMs >= 80) apply(50);
-        else if (rttMs >= 20) apply(30);
-        else if (rttMs < 3) apply(0);
-        else if (rttMs < 15) apply(null);
+        if (rttMs >= 80) adaptiveMs = 50;
+        else if (rttMs >= 20) adaptiveMs = 30;
+        else if (rttMs < 3) adaptiveMs = 0;
+        else if (rttMs < 15) adaptiveMs = null;
+        apply();
       }
     } catch {}
   };
   const schedule = (delayMs, step = 0) => {
     stop();
     if (!isActive() || pc.connectionState !== 'connected') return;
+    const epoch = generation;
     timer = setTimeout(async () => {
       timer = null;
-      await probe();
+      await probe(epoch);
+      if (epoch !== generation) return;
       schedule(step === 0 ? 400 : (step === 1 ? 900 : 5000), step + 1);
     }, delayMs);
   };
   return {
-    setReceiver(receiver) { videoReceiver = receiver || null; },
+    setReceiver(receiver) {
+      if (videoReceiver === receiver) return;
+      videoReceiver = receiver;
+      appliedMs = null;
+      apply();
+    },
+    setCoding(enabled) {
+      coding = enabled;
+      apply();
+    },
+    get codingApplied() { return coding && appliedMs === 0; },
     start() { schedule(200, 0); },
     stop,
   };

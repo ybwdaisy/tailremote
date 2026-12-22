@@ -41,3 +41,27 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --filter 'PeerPortTests|WakeOnLANTests|Local
 ```
 
 The optional `--privacy-smoke` command on the app executable performs a real lock and briefly blanks the monitor. Use only while physically present with no active sessions. It discards the first captured buffer without encoding it and leaves the Mac locked.
+
+## Low-latency coding
+
+Desktop viewers default to **Low-latency coding** in the Stream panel. Touch viewers and
+iOS keep their previous default (off). Saved choices take precedence for each display.
+The mode requests the browser's minimum video jitter buffer without reconnecting or changing resolution, audio, frame rate, or bitrate.
+Turn it off to restore the adaptive buffer if the picture stutters. An unsupported browser
+shows a message in the panel.
+
+For a fair comparison, keep the same display, zoom, quality preset and codec. Enable the
+stats HUD, type and scroll for 15 seconds in each mode, and compare RTT, buffer, decode time,
+frame rate and packet loss. Buffer and decode are interval averages per frame reported by
+the browser. They do not measure total keyboard-to-screen latency. The Coding indicator
+means the receiver accepted a request for minimum buffering. Actual delay may be higher.
+
+## Match on connect
+
+Desktop browsers default to **Match on connect** in the Display panel. After the first
+video frame, a single viewer can match a physical Mac display to the viewer's current
+screen size and scale, including a change from 1× to 2× at the same logical resolution.
+Only exact supported modes are used. If unavailable, the current mode stays in place.
+Turning the setting off saves that choice for the next connection. Manual changes
+remain available. The host's existing restore policy applies after the last disconnect.
+This setting leaves iOS and virtual display handling unchanged.
