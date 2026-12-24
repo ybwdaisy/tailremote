@@ -30,9 +30,36 @@ Copy the resulting `macos/dist/TailRemote Lock.app` to Applications. The build u
 
 The lock call relies on a private macOS API. Validate lock, takeover, timeout and restoration locally after OS updates before relying on unattended access.
 
+## Updating a personally signed installation
+
+Run `./update.sh` on the `lock` branch to deploy **the current local checkout**, including uncommitted changes. Review the source first. The updater never pulls changes, schedules tasks, or modifies system privacy settings.
+
+This command is for an existing, healthy `/Applications/TailRemote Lock.app` using Apple Development signing for both the app and LockPanel. It requires Python 3, Xcode tools, the local mbedTLS build above, Tailscale and the private HTTPS service on port 7444. The ad hoc build described above cannot be used to initialize this workflow.
+
+Once per Mac, run `./update.sh init` to pin the installed certificate fingerprint, team and Tailscale hostname in `~/.config/tailremote-lock/update.json` (mode 600). The signing key stays in Keychain. The first update builds native code unless you **know** the installed app was built from this checkout and use `./update.sh init --adopt-current` instead. Adoption compares the web resources and trusts your assertion about the native sources. Initialization refuses to overwrite an existing config. A changed signing identity requires a separately reviewed migration.
+
+| Command | Effect |
+| --- | --- |
+| `./update.sh --dry-run` | Print the plan, either `none`, `web` or `native` |
+| `./update.sh` | Wait up to 120 seconds for viewers, build, sign, back up, install and verify |
+| `./update.sh --wait 0` | Stop immediately if a viewer is connected and an update is needed |
+| `./update.sh --native --stage` | Build and sign a disposable native release without installing it |
+| `./update.sh status` | Show session counts, permissions and remote unlock service state |
+| `./update.sh verify` | Check the signature, HTTPS resources, permissions and service stability |
+| `./update.sh rollback BACKUP_NAME` | Restore a verified same-identity bundle by folder name, keeping current settings |
+
+Web changes reuse the installed native code. A changed native source or dependency, an unknown installation, or `--native` triggers an isolated release build. This keeps SwiftPM changes out of the checkout. No change means no signing or restart. The updater never disconnects a viewer deliberately. Closing the last viewer may lock the Mac.
+
+Before switching, the updater verifies the signing requirements in both directions, backs up the app and settings under `~/Library/Application Support/TailRemoteLock-Backups/` and prints the rollback command. Treat that directory as private. It switches bundles on the same volume and checks the running service. On failure it attempts to restore the previous app only when safe. If a viewer has joined or process state is uncertain, inspect `./update.sh status` before retrying. Do not delete the local authentication key.
+
+An existing remote unlock registration is preserved. A `compatible` daemon is still running the earlier signed binary. Changes to that daemon require a separate restart and validation before relying on the new behavior. Verification never locks the screen or injects input.
+
 ## Checks
 
 ```sh
+python3 -I -B tests/test_update_lock.py
+# Optional macOS test using the configured signing identity on temporary copies
+LOCK_TEST_SIGN=1 python3 -I -B tests/test_update_lock.py
 node --test tests/local-takeover.test.mjs tests/client-id.test.mjs tests/i18n.test.mjs tests/rtc-stats.test.mjs
 cd macos
 TAILREMOTE_SKIP_WEBRTC=1 swift test --filter 'PeerPortTests|WakeOnLANTests|LocalTakeoverTests|SessionLockGateTests|PlatformPowerTests|testEvaluateServeConfig'
