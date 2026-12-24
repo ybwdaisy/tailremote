@@ -134,7 +134,7 @@ const LOCK_LABELS = {
     "keys.next": "下个桌面",
     "keys.switch": "切换应用",
     "keys.desktop": "显示桌面",
-    "keys.lock": "锁屏",
+    "keys.lock": "锁定屏幕",
     "keys.confirm": "确定",
     "conn.localTakeover": "Mac 已由本地接管，远程连接已断开。",
     "hud.coding": "编程",
