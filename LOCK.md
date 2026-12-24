@@ -65,3 +65,23 @@ Only exact supported modes are used. If unavailable, the current mode stays in p
 Turning the setting off saves that choice for the next connection. Manual changes
 remain available. The host's existing restore policy applies after the last disconnect.
 This setting leaves iOS and virtual display handling unchanged.
+
+## Desktop keyboard
+
+In a connected desktop browser, open **Keys** in the viewer toolbar. For a Mac
+host, choose Mission Control, App windows, Previous desktop, Next desktop,
+Show desktop (F11), Lock screen (Control–Command–Q) or Switch apps.
+Lock screen immediately locks the remote Mac. Show desktop toggles the desktop. These use the default macOS shortcuts, so custom shortcuts
+on the host may produce different results.
+
+**Switch apps** keeps Command held while the Mac's app switcher is visible.
+Click an app icon in the remote picture to switch directly, or use the arrows
+or Tab to choose, then Select or Enter to switch. Escape,
+Cancel, closing the panel or 15 seconds of inactivity cancels the selection.
+For a quick switch to the last app, click **⌘ Cmd** and then **Tab** instead.
+
+For a custom combination, select one or more modifiers and click a key in the
+panel. For example, click **⌃ Ctrl** and then **↑**. Selecting a modifier alone
+sends nothing. Click it again to deselect it, or dismiss the panel to cancel.
+After sending a combination the panel closes and focus returns to the desktop.
+Touch devices keep the existing mobile keyboard.

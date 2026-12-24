@@ -318,6 +318,7 @@ export function initSession({
       const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
         pc,
+        get inputReady() { return channel.readyState === 'open' && pc.connectionState === 'connected'; },
         sendInput: inputSender(channel, mouseChannel),
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;

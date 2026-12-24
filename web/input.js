@@ -300,6 +300,43 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     key('up', code, 0);
     if (latched.size && !modifierBits[code]) clearLatched();
   }
+  let activePicker = null;
+  // The desktop keys panel calls releaseAll on open. Only take ownership of
+  // Command on a clean input stream, never across a blur or a reconnect.
+  function beginAppSwitch() {
+    if (pendingInput || wireHeld.size || !emitKey('down', 'MetaLeft')) return null;
+    const generation = inputGeneration;
+    let done = false;
+    const active = () => !done && generation === inputGeneration && wireHeld.has('MetaLeft');
+    function step(code) {
+      if (!active() || !['Tab', 'ArrowLeft', 'ArrowRight'].includes(code)) return false;
+      return emitKey('down', code) && emitKey('up', code);
+    }
+    function finish(cancel = false) {
+      if (!active()) return;
+      done = true;
+      activePicker = null;
+      if (cancel && emitKey('down', 'Escape')) emitKey('up', 'Escape');
+      emitKey('up', 'MetaLeft');
+    }
+    function selectAt(x, y) {
+      const p = pointAt(x, y);
+      if (!p || !active() || state.buttons) return false;
+      state.pos = p;
+      // The Mac switcher is part of the video. Keep this click and Command-up
+      // together on the reliable channel, even if the pointer leaves the tab.
+      pointer('down', 0, modifierBits.MetaLeft, 1);
+      pointer('up', 0, modifierBits.MetaLeft, 1);
+      finish();
+      return true;
+    }
+    if (!step('Tab')) {
+      finish();
+      return null;
+    }
+    activePicker = { step, finish, selectAt };
+    return activePicker;
+  }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;
     if (latched.has(code)) {
@@ -382,7 +419,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const p = pointAt(event.clientX, event.clientY, Boolean(state.buttons));
     if (!p) return;
     state.pos = p;
-    pointer('move', 0, modifiers(event));
+    pointer('move', 0, activePicker ? modifierBits.MetaLeft : modifiers(event));
   });
   document.addEventListener('mouseleave', () => clearHudAvoidance());
   window.addEventListener('mouseup', (event) => {
@@ -664,6 +701,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
 
   function releaseAll(emitWire = true) {
+    // Cancel before lifting Command, otherwise blur commits the highlighted app.
+    if (emitWire) activePicker?.finish(true);
+    activePicker = null;
     cancelPending?.();
     rawTransmit.cancelPending?.();
     cancelSoftKeyboard();
@@ -724,6 +764,14 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return frame.top + anchorY * frame.height;
     },
     keyTap,
+    beginAppSwitch,
+    desktopShortcut(...codes) {
+      // Never continue with a partial chord (especially Cmd-Q without Ctrl).
+      if (pendingInput || wireHeld.size) return false;
+      for (const code of codes) if (!emitKey('down', code)) return false;
+      for (const code of codes.reverse()) if (!emitKey('up', code)) return false;
+      return true;
+    },
     keyCombo(modCode, keyCode) {
       const bit = modifierBits[modCode] || 0;
       const consumed = consumeLatched();

@@ -548,6 +548,7 @@ export function initOverlay({
 
   const showConnection = (title, failed = false, aiDiag = null) => {
     if (hostUpdating) return;
+    if ($('panel')?.dataset?.kind === 'keys') getPanels()?.closePanel();
     const seq = ++connectionShowSeq;
     $('connectionSub').hidden = true;
     clearConnectOverlay();

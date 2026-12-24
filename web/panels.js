@@ -23,6 +23,136 @@ function el(tag, text, css) {
   return n;
 }
 
+// Keep partially selected chords in this panel only. Dismissing it must never
+// leave a key held on the host, even when the viewer switches sessions.
+function buildDesktopKeys(content, platform, input, valid, close, openSwitcher) {
+  const mac = platform === 'macos';
+  const selected = new Set();
+  const button = (row, label, action) => {
+    const b = el('button', label);
+    b.type = 'button';
+    b.onclick = () => {
+      if (!content.contains(b)) return;
+      if (!valid()) return close();
+      action(b);
+    };
+    row.append(b);
+    return b;
+  };
+  const header = el('div', null, 'keysHeader');
+  header.append(el('strong', t('keys.special')));
+  const hide = button(header, '×', close);
+  hide.setAttribute('aria-label', t('keys.hide'));
+  content.append(header);
+
+  if (mac) {
+    const actions = el('div', null, 'keysActions');
+    for (const [name, shortcut, ...codes] of [
+      ['mission', '⌃↑', 'ControlLeft', 'ArrowUp'], ['windows', '⌃↓', 'ControlLeft', 'ArrowDown'],
+      ['previous', '⌃←', 'ControlLeft', 'ArrowLeft'], ['next', '⌃→', 'ControlLeft', 'ArrowRight'],
+      ['desktop', 'F11', 'F11'], ['lock', '⌃⌘Q', 'ControlLeft', 'MetaLeft', 'KeyQ'],
+      ['switch', '⌘Tab'],
+    ]) {
+      const b = button(actions, t('keys.' + name), () => {
+        if (name === 'switch') return openSwitcher();
+        input.desktopShortcut(...codes);
+        close();
+      });
+      b.dataset.shortcut = name;
+      b.append(el('kbd', shortcut));
+    }
+    content.append(actions);
+  }
+
+  const keys = el('div', null, 'keysGrid');
+  for (const [code, label] of [
+    ['ControlLeft', mac ? '⌃ Ctrl' : 'Ctrl'], ['AltLeft', mac ? '⌥ Opt' : 'Alt'],
+    ['MetaLeft', mac ? '⌘ Cmd' : platform === 'windows' ? 'Win' : 'Super'],
+    ['ShiftLeft', mac ? '⇧ Shift' : 'Shift'],
+  ]) {
+    const b = button(keys, label, (btn) => {
+      if (selected.has(code)) selected.delete(code);
+      else selected.add(code);
+      btn.setAttribute('aria-pressed', String(selected.has(code)));
+    });
+    b.dataset.key = code;
+    b.setAttribute('aria-pressed', 'false');
+  }
+  for (const [code, label] of [
+    ['Escape', 'Esc'], ['Tab', 'Tab'], ['Delete', 'Del'], ['Enter', 'Enter'],
+    ['ArrowLeft', '←'], ['ArrowUp', '↑'], ['ArrowDown', '↓'], ['ArrowRight', '→'],
+  ]) {
+    const b = button(keys, label, () => {
+      for (const mod of selected) input.toggleModifier(mod);
+      input.keyTap(code);
+      close();
+    });
+    b.dataset.key = code;
+  }
+  content.append(keys);
+}
+
+function showAppSwitcher(content, input, valid, close) {
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  const title = el('strong', t('keys.switch'));
+  const controls = el('div', null, 'appSwitchControls');
+  let timer;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(close, 15000);
+  };
+  function choose(code) {
+    if (!valid() || code === 'Escape') return close();
+    if (code === 'Enter') {
+      picker.finish();
+      return close();
+    }
+    if (!picker.step(code)) return close();
+    arm();
+  }
+  for (const [code, label] of [
+    ['ArrowLeft', '←'], ['ArrowRight', '→'],
+    ['Escape', t('conn.cancel')], ['Enter', t('keys.confirm')],
+  ]) {
+    const b = el('button', label);
+    b.type = 'button';
+    b.dataset.switchKey = code;
+    b.setAttribute('aria-keyshortcuts', code);
+    b.addEventListener('click', () => choose(code), options);
+    controls.append(b);
+  }
+  content.replaceChildren(title, controls);
+  controls.querySelector('[data-switch-key="Enter"]').focus({ preventScroll: true });
+  const picker = input.beginAppSwitch();
+  if (!picker) {
+    events.abort();
+    return close();
+  }
+  // Intercept the video click before the document's outside-panel handler
+  // sends Escape. Suppress the browser's second, unmodified mousedown.
+  $('stage').addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (valid()) picker.selectAt(e.clientX, e.clientY);
+    close();
+  }, options);
+  window.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Tab', 'Enter', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) choose(e.key === 'Tab' && e.shiftKey ? 'ArrowLeft' : e.key);
+  }, options);
+  window.addEventListener('pagehide', close, options);
+  arm();
+  return () => {
+    events.abort();
+    clearTimeout(timer);
+    picker.finish(true);
+  };
+}
+
 function rowIconSvg(d) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -114,6 +244,11 @@ export function installPanels({
   let stopStats = null;
   let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
+  let disposeSwitcher;
+  function stopSwitcher() {
+    disposeSwitcher?.();
+    disposeSwitcher = null;
+  }
   let syncDataSaverUi = null;
   let syncOpenDisplayPanel = null;
   let creatingVirtualDisplay = false;
@@ -178,6 +313,7 @@ export function installPanels({
   };
 
   function closePanel() {
+    stopSwitcher();
     if (!panel.open) return;
     disposeModes();
     panel.close();
@@ -192,6 +328,7 @@ export function installPanels({
     if (activeTrigger) activeTrigger.setAttribute('aria-expanded', 'false');
     stopStats?.();
     stopStats = null;
+    stopSwitcher();
     input.releaseAll();
     disposeModes();
     syncDataSaverUi = null;
@@ -209,6 +346,7 @@ export function installPanels({
 
   panel.addEventListener('close', () => {
     if (panel.open) return;
+    stopSwitcher();
     delete panel.dataset.kind;
     disposeModes();
     syncDataSaverUi = null;
@@ -235,6 +373,29 @@ export function installPanels({
       closePanel();
     }
   });
+
+  if (desktopViewer) {
+    const trigger = $('desktopKeysButton');
+    trigger.hidden = false;
+    const closeKeys = () => {
+      if (activeTrigger === trigger) closePanel();
+    };
+    window.addEventListener('blur', closeKeys);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) closeKeys(); });
+    trigger.onclick = () => {
+      const session = getCurrent();
+      if (!session?.inputReady || !$('connection').hidden) {
+        closeKeys();
+        return;
+      }
+      if (!openPanel(t('keys.special'), trigger, 'keys')) return;
+      const valid = () => panel.open && activeTrigger === trigger && session === getCurrent() &&
+        session.inputReady && $('connection').hidden && !document.hidden;
+      buildDesktopKeys(content, getHost().platform, input, valid, closeKeys, () => {
+        disposeSwitcher = showAppSwitcher(content, input, valid, closeKeys);
+      });
+    };
+  }
 
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;

@@ -7,6 +7,82 @@ import { APPLE_NAV, createInputHarness } from './input-harness.mjs';
 
 const createHarness = (extraOpts = {}) => createInputHarness({ nav: APPLE_NAV, ...extraOpts });
 
+test('lock shortcut stops on failed modifiers and never sends a partial Cmd-Q', () => {
+  for (const fail of ['ControlLeft', 'MetaLeft']) {
+    const attempts = [];
+    const { input } = createHarness({ send(e) { attempts.push(e.code); return e.code !== fail; } });
+    assert.equal(input.desktopShortcut('ControlLeft', 'MetaLeft', 'KeyQ'), false);
+    assert.deepEqual(attempts, fail === 'ControlLeft' ? [fail] : ['ControlLeft', fail]);
+  }
+  const { input, sent, dispatchStageKey } = createHarness();
+  dispatchStageKey('keydown', { code: 'ShiftLeft', shiftKey: true });
+  assert.equal(input.desktopShortcut('F11'), false);
+  assert.equal(sent.length, 1);
+});
+
+test('desktop switcher holds only Command while choosing and releases it once', () => {
+  const { input, sent } = createHarness();
+  const picker = input.beginAppSwitch();
+  picker.step('Tab');
+  picker.step('ArrowLeft');
+  picker.finish();
+  picker.finish();
+  picker.step('Tab');
+  assert.deepEqual(sent.map(e => [e.action, e.code, e.modifiers]), [
+    ['down', 'MetaLeft', 8], ['down', 'Tab', 8], ['up', 'Tab', 8],
+    ['down', 'Tab', 8], ['up', 'Tab', 8],
+    ['down', 'ArrowLeft', 8], ['up', 'ArrowLeft', 8], ['up', 'MetaLeft', 0],
+  ]);
+});
+
+test('switcher clicks the host icon before releasing Command, once and only inside the picture', () => {
+  const { input, sent } = createHarness();
+  const picker = input.beginAppSwitch();
+  sent.length = 0;
+  assert.equal(picker.selectAt(-1, 0), false);
+  assert.equal(sent.length, 0);
+  assert.equal(picker.selectAt(400, 330), true);
+  assert.equal(picker.selectAt(500, 250), false);
+  picker.finish(true);
+  assert.deepEqual(sent.map(e => [e.type, e.action, e.modifiers]), [
+    ['pointer','down',8], ['pointer','up',8], ['key','up',0],
+  ]);
+  for (const e of sent.slice(0,2)) {
+    assert.equal(e.x, 400 / 1279);
+    assert.equal(e.y, 330 / 719);
+  }
+  assert.equal(sent[2].code, 'MetaLeft');
+});
+
+test('switcher closed by a dropped channel cannot send on a later session', () => {
+  const { input, sent } = createHarness();
+  const old = input.beginAppSwitch();
+  sent.length = 0;
+  input.releaseAll(false);
+  assert.equal(sent.length, 0);
+  const current = input.beginAppSwitch();
+  sent.length = 0;
+  old.step('Tab');
+  assert.equal(old.selectAt(350, 400), false);
+  old.finish(true);
+  assert.equal(sent.length, 0);
+  current.finish(true);
+  assert.deepEqual(sent.map(e => [e.action, e.code, e.modifiers]), [
+    ['down', 'Escape', 8], ['up', 'Escape', 8], ['up', 'MetaLeft', 0],
+  ]);
+});
+
+test('switcher does not take over a physical modifier or send Tab after a failed press', () => {
+  const { input, sent, dispatchStageKey } = createHarness();
+  dispatchStageKey('keydown', { code: 'ControlLeft', ctrlKey: true });
+  assert.equal(input.beginAppSwitch(), null);
+  assert.equal(sent.length, 1);
+  const failed = [];
+  const closed = createHarness({ send(e) { failed.push(e.code); return false; } });
+  assert.equal(closed.input.beginAppSwitch(), null);
+  assert.deepEqual(failed, ['MetaLeft']);
+});
+
 const keyFrames = (sent) =>
   sent.filter((m) => m.type === 'key').map(({ action, code, modifiers, repeat }) => ({
     action,

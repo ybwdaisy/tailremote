@@ -20,6 +20,14 @@ const STORAGE_PREFIX = 'tailremote.i18n.';
 // The upstream CDN and cached packs do not contain this fork's controls.
 const LOCK_LABELS = {
   "de": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "App-Fenster",
+    "keys.previous": "Voriger Space",
+    "keys.next": "Nächster Space",
+    "keys.switch": "App wechseln",
+    "keys.desktop": "Schreibtisch zeigen",
+    "keys.lock": "Bildschirm sperren",
+    "keys.confirm": "Auswählen",
     "conn.localTakeover": "Lokale Steuerung übernommen. Die Remote-Sitzung wurde beendet.",
     "hud.coding": "Code",
     "hud.buffer": "Puffer {ms} ms",
@@ -30,6 +38,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "Dieser Browser konnte den Videopuffer nicht anpassen."
   },
   "es": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "Ventanas de app",
+    "keys.previous": "Escritorio anterior",
+    "keys.next": "Escritorio siguiente",
+    "keys.switch": "Cambiar de app",
+    "keys.desktop": "Mostrar escritorio",
+    "keys.lock": "Bloquear pantalla",
+    "keys.confirm": "Elegir",
     "conn.localTakeover": "Se retomó el control local. La sesión remota ha finalizado.",
     "hud.coding": "Código",
     "hud.buffer": "Búfer {ms} ms",
@@ -40,6 +56,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "El navegador no pudo ajustar el búfer de vídeo."
   },
   "fr": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "Fenêtres de l’app",
+    "keys.previous": "Bureau précédent",
+    "keys.next": "Bureau suivant",
+    "keys.switch": "Changer d’app",
+    "keys.desktop": "Afficher le bureau",
+    "keys.lock": "Verrouiller l’écran",
+    "keys.confirm": "Choisir",
     "conn.localTakeover": "Le contrôle local a repris. La session distante est terminée.",
     "hud.coding": "Code",
     "hud.buffer": "Tampon {ms} ms",
@@ -50,6 +74,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "Ce navigateur n’a pas pu régler le tampon vidéo."
   },
   "ja": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "アプリのウインドウ",
+    "keys.previous": "前のデスクトップ",
+    "keys.next": "次のデスクトップ",
+    "keys.switch": "アプリを切り替える",
+    "keys.desktop": "デスクトップを表示",
+    "keys.lock": "画面をロック",
+    "keys.confirm": "決定",
     "conn.localTakeover": "Mac のローカル操作が再開されたため、リモート接続を終了しました。",
     "hud.coding": "コード",
     "hud.buffer": "バッファ {ms} ms",
@@ -60,6 +92,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "このブラウザーでは映像バッファの設定を適用できませんでした。"
   },
   "ko": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "앱 윈도우",
+    "keys.previous": "이전 데스크탑",
+    "keys.next": "다음 데스크탑",
+    "keys.switch": "앱 전환",
+    "keys.desktop": "데스크탑 보기",
+    "keys.lock": "화면 잠금",
+    "keys.confirm": "선택",
     "conn.localTakeover": "로컬 제어가 재개되어 원격 연결이 종료되었습니다.",
     "hud.coding": "코딩",
     "hud.buffer": "버퍼 {ms} ms",
@@ -70,6 +110,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "이 브라우저에서 영상 버퍼 설정을 적용하지 못했습니다."
   },
   "pt": {
+    "keys.mission": "Mission Control",
+    "keys.windows": "Janelas do app",
+    "keys.previous": "Mesa anterior",
+    "keys.next": "Próxima mesa",
+    "keys.switch": "Trocar de app",
+    "keys.desktop": "Mostrar mesa",
+    "keys.lock": "Bloquear tela",
+    "keys.confirm": "Escolher",
     "conn.localTakeover": "O controle local foi retomado. A sessão remota foi encerrada.",
     "hud.coding": "Código",
     "hud.buffer": "Buffer {ms} ms",
@@ -80,6 +128,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "O navegador não conseguiu ajustar o buffer de vídeo."
   },
   "zh-Hans": {
+    "keys.mission": "调度中心",
+    "keys.windows": "应用窗口",
+    "keys.previous": "上个桌面",
+    "keys.next": "下个桌面",
+    "keys.switch": "切换应用",
+    "keys.desktop": "显示桌面",
+    "keys.lock": "锁屏",
+    "keys.confirm": "确定",
     "conn.localTakeover": "Mac 已由本地接管，远程连接已断开。",
     "hud.coding": "编程",
     "hud.buffer": "缓冲 {ms} ms",
@@ -90,6 +146,14 @@ const LOCK_LABELS = {
     "panel.codingUnsupported": "当前浏览器未能应用低延迟缓冲设置。"
   },
   "zh-Hant": {
+    "keys.mission": "指揮中心",
+    "keys.windows": "應用程式視窗",
+    "keys.previous": "上一個桌面",
+    "keys.next": "下一個桌面",
+    "keys.switch": "切換應用程式",
+    "keys.desktop": "顯示桌面",
+    "keys.lock": "鎖定螢幕",
+    "keys.confirm": "確定",
     "conn.localTakeover": "Mac 已由本機接管，遠端連線已中斷。",
     "hud.coding": "編程",
     "hud.buffer": "緩衝 {ms} ms",
@@ -102,6 +166,14 @@ const LOCK_LABELS = {
 };
 
 const EN_DICT = {
+  "keys.mission": "Mission Control",
+  "keys.windows": "App windows",
+  "keys.previous": "Previous desktop",
+  "keys.next": "Next desktop",
+  "keys.switch": "Switch apps",
+  "keys.desktop": "Show desktop",
+  "keys.lock": "Lock screen",
+  "keys.confirm": "Select",
   "stage.aria": "Remote desktop",
   "hud.connecting": "Connecting…",
   "hud.waiting": "Waiting…",

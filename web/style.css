@@ -1536,6 +1536,79 @@ dialog select:hover {
   background-color: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.22);
 }
+#viewer:has(#connection:not([hidden])) #desktopKeysButton { display: none; }
+#panel[data-kind="keys"] {
+  width: min(398px, calc(100% - 20px));
+  padding: 12px;
+}
+.keysHeader, .keysActions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.keysHeader {
+  margin: 0 0 9px 4px;
+  font-size: 14px;
+}
+.keysHeader button {
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  border-radius: 50%;
+  color: var(--faint);
+  font-size: 18px;
+  line-height: 1;
+}
+.keysActions, .keysGrid {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.keysActions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.keysActions button {
+  text-align: start;
+  padding: 8px 10px;
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.keysActions button:last-child { grid-column: 1 / -1; }
+.appSwitchControls {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr 2fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+.appSwitchControls button { font-size: 14px; padding: 8px 4px; }
+.appSwitchControls [data-switch-key^="Arrow"] { font-size: 19px; }
+.appSwitchControls [data-switch-key="Enter"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.keysActions kbd {
+  font: inherit;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+.keysGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.keysGrid button { padding: 7px 2px; }
+.keysGrid [data-key^="Arrow"] { font-size: 18px; line-height: 1; }
+.keysGrid [aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+#panel[data-kind="keys"] button:active { transform: scale(0.96); }
+@media (max-width: 360px) {
+  .keysActions { grid-template-columns: 1fr; }
+}
 .displaySection { display: flex; flex-direction: column; gap: 2px; }
 .panelDivider {
   height: 1px;

@@ -65,7 +65,23 @@ def main() -> int:
         session_js = web_dir / "session.js"
         marker = "await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });"
         session_js.write_text(session_js.read_text().replace(
-            marker, "if (display.id === 'auto-1' && session.id === 'smoke-1' && !answer.sdp) { window.__smokeFrame = markFirstFrameReady; return; } " + marker,
+            marker, """if (display.id === 'auto-1' && session.id === 'smoke-1' && !answer.sdp) {
+              window.__smokeFrame = markFirstFrameReady;
+              window.__keys = [];
+              window.__wire = [];
+              window.__channelOpen = true;
+              Object.defineProperty(pc, 'connectionState', {get: () => 'connected'});
+              Object.defineProperty(channel, 'readyState', {get: () => window.__channelOpen ? 'open' : 'closed'});
+              channel.send = bytes => {
+                if (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+                  const frame = new Uint8Array(bytes);
+                  window.__wire.push([frame[0], frame[1]]);
+                }
+                if (bytes[0] === 5 || bytes[0] === 6)
+                  window.__keys.push([bytes[0], bytes[1], new TextDecoder().decode(bytes.subarray(4))]);
+              };
+              return;
+            } """ + marker,
         ))
         subprocess.run([sys.executable, str(MINIFY_SCRIPT), str(web_dir)], check=True)
 
@@ -464,6 +480,154 @@ def main() -> int:
             })()""", session_id):
                 raise RuntimeError("Did not persist automatic match opt-out")
             cdp.evaluate("document.getElementById('displayButton').click()", session_id)
+            # Only the mock RTC sink is replaced. Exercise the real panel and binary input encoder.
+            key_result = cdp.evaluate("""(() => {
+              const button = document.getElementById('desktopKeysButton');
+              const panel = document.getElementById('panel');
+              const connection = document.getElementById('connection');
+              connection.hidden = true;
+              const tap = code => panel.querySelector('[data-key="' + code + '"]').click();
+              const check = (condition, message) => { if (!condition) throw Error(message); };
+              check(!button.hidden && !panel.open, 'desktop keys visibility');
+              for (const [name, code] of Object.entries({
+                mission:'ArrowUp', windows:'ArrowDown', previous:'ArrowLeft', next:'ArrowRight', switch:'Tab'
+              })) {
+                const [mod, bits] = code === 'Tab' ? ['MetaLeft', 8] : ['ControlLeft', 2];
+                const expect = [[5,bits,mod],[5,bits,code],[6,bits,code],[6,0,mod]];
+                for (const quick of [true, false]) {
+                  button.click();
+                  check(panel.open && panel.dataset.kind === 'keys', 'keys panel missing');
+                  if (quick) panel.querySelector('[data-shortcut="' + name + '"]').click();
+                  else {
+                    tap(mod);
+                    check(!window.__keys.length, 'modifier sent before chord completed');
+                    tap(code);
+                  }
+                  if (quick && name === 'switch') {
+                    check(panel.open && JSON.stringify(window.__keys) === JSON.stringify(expect.slice(0,3)),
+                      'switcher released Command before selection');
+                    panel.querySelector('[data-switch-key="Enter"]').click();
+                  }
+                  check(!panel.open && JSON.stringify(window.__keys) === JSON.stringify(expect),
+                    name + ' ' + JSON.stringify(window.__keys));
+                  window.__keys.length = 0;
+                }
+              }
+              for (const [name, label, expected] of [
+                ['desktop', 'F11', [[5,0,'F11'], [6,0,'F11']]],
+                ['lock', '⌃⌘Q', [[5,2,'ControlLeft'], [5,10,'MetaLeft'], [5,10,'KeyQ'],
+                               [6,10,'KeyQ'], [6,2,'MetaLeft'], [6,0,'ControlLeft']]],
+              ]) {
+                button.click();
+                const action = panel.querySelector('[data-shortcut="' + name + '"]');
+                check(action.querySelector('kbd').textContent === label, name + ' label');
+                action.click();
+                check(!panel.open && JSON.stringify(window.__keys) === JSON.stringify(expected),
+                  name + ' ' + JSON.stringify(window.__keys));
+                window.__keys.length = 0;
+              }
+              const startSwitch = () => {
+                button.click();
+                panel.querySelector('[data-shortcut="switch"]').click();
+                check(panel.open && window.__keys.length === 3, 'missing app picker');
+                window.__keys.length = 0;
+              };
+              const press = key => {
+                const e = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true});
+                document.activeElement.dispatchEvent(e);
+                check(e.defaultPrevented, 'picker key leaked: ' + key);
+              };
+              startSwitch();
+              const left = panel.querySelector('[data-switch-key="ArrowLeft"]');
+              left.focus();
+              left.click();
+              press('ArrowRight');
+              press('Tab');
+              press('Enter');
+              check(!panel.open && JSON.stringify(window.__keys) === JSON.stringify([
+                [5,8,'ArrowLeft'],[6,8,'ArrowLeft'],[5,8,'ArrowRight'],[6,8,'ArrowRight'],
+                [5,8,'Tab'],[6,8,'Tab'],[6,0,'MetaLeft']
+              ]), 'picker navigation or release failed: ' + JSON.stringify(window.__keys));
+              window.__keys.length = 0;
+              const timeout = () => {
+                const original = window.setTimeout;
+                let expire;
+                try {
+                  window.setTimeout = (fn, ms, ...args) => {
+                    if (ms === 15000) expire = fn;
+                    return original(fn, ms, ...args);
+                  };
+                  press('ArrowRight');
+                  window.__keys.length = 0;
+                } finally {
+                  window.setTimeout = original;
+                }
+                check(!!expire, 'picker timeout not armed');
+                expire();
+              };
+              for (const cancel of [
+                () => press('Escape'), () => panel.querySelector('[data-switch-key="Escape"]').click(),
+                () => window.dispatchEvent(new Event('blur')), () => button.click(), timeout
+              ]) {
+                startSwitch();
+                cancel();
+                check(!panel.open && JSON.stringify(window.__keys) === JSON.stringify([
+                  [5,8,'Escape'],[6,8,'Escape'],[6,0,'MetaLeft']
+                ]), 'picker cancellation failed: ' + cancel + JSON.stringify(window.__keys));
+                window.__keys.length = 0;
+              }
+              button.click();
+              tap('ControlLeft');
+              window.dispatchEvent(new Event('blur'));
+              check(!panel.open && !window.__keys.length, 'blur sent a partial chord');
+              button.click();
+              tap('ShiftLeft');
+              window.__channelOpen = false;
+              tap('Enter');
+              check(!panel.open && !window.__keys.length, 'closed channel accepted input');
+              window.__channelOpen = true;
+              button.click();
+              tap('Enter');
+              check(JSON.stringify(window.__keys) === JSON.stringify([[5,0,'Enter'],[6,0,'Enter']]), 'stuck modifier');
+              connection.hidden = false;
+              return true;
+            })()""", session_id)
+            if not key_result:
+                raise RuntimeError("Desktop keyboard tests failed")
+            # A real click on a host icon starts outside the viewer's controls.
+            # Check the ordered RTC channel, including any unwanted Esc or duplicate click.
+            cdp.evaluate("""(() => {
+              const video = document.querySelector('#screen');
+              Object.defineProperty(video, 'videoWidth', {configurable:true, value:1280});
+              Object.defineProperty(video, 'videoHeight', {configurable:true, value:800});
+              video.dispatchEvent(new Event('resize'));
+              document.getElementById('connection').hidden = true;
+              document.getElementById('desktopKeysButton').click();
+              document.querySelector('[data-shortcut="switch"]').click();
+              window.__wire.length = 0;
+            })()""", session_id)
+            x, y = cdp.evaluate("""(() => {
+              const stage = document.getElementById('stage');
+              const x = Math.floor(innerWidth / 2), y = Math.floor(innerHeight / 2);
+              if (!stage.contains(document.elementFromPoint(x,y))) throw Error('test point outside video');
+              return [x,y];
+            })()""", session_id)
+            for kind in ['mouseMoved', 'mousePressed', 'mouseReleased']:
+                cdp.call("Input.dispatchMouseEvent", dict(type=kind, x=x, y=y, button="left",
+                         clickCount=1), session_id=session_id)
+            clicked = cdp.evaluate("""({
+              wire: window.__wire.filter(([tag]) => [2,3,5,6].includes(tag)),
+              open: document.querySelector('#panel').open
+            })""", session_id)
+            if clicked != {"wire": [[2,8],[3,8],[6,0]], "open": False}:
+                raise RuntimeError(f"App switcher click was cancelled or leaked: {clicked}")
+            cdp.evaluate("""(() => {
+              const video = document.querySelector('#screen');
+              delete video.videoWidth;
+              delete video.videoHeight;
+              video.dispatchEvent(new Event('resize'));
+              document.getElementById('connection').hidden = true;
+            })()""", session_id)
             status_state.update(connections=0, sessions=[])
 
             # 1) Notched MacBook fullscreen against macOS host
@@ -838,7 +1002,8 @@ def main() -> int:
               const manualOnly = !!document.querySelector('#panel [data-match]') && !document.getElementById('autoMatchMode');
               button.click();
               document.getElementById('qualityButton').click();
-              return manualOnly && document.querySelectorAll('#codingMode button')[0]?.getAttribute('aria-pressed') === 'true';
+              return manualOnly && document.getElementById('desktopKeysButton').hidden &&
+                document.querySelectorAll('#codingMode button')[0]?.getAttribute('aria-pressed') === 'true';
             })()""", session_id)
             time.sleep(0.15)
             if not tablet_ok or mode_requests:
