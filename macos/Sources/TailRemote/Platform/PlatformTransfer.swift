@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Manages bidirectional clipboard sync and tokenized file transfers on macOS.
 @MainActor
 final class PlatformTransfer {
-    struct DownloadEntry {
+    struct DownloadEntry: Sendable {
         let url: URL
         let name: String
         let size: Int64
@@ -24,7 +24,26 @@ final class PlatformTransfer {
     var pasteboard: NSPasteboard = .general {
         didSet { lastChangeCount = pasteboard.changeCount }
     }
-    private var lastChangeCount = NSPasteboard.general.changeCount
+    private var lastChangeCount = NSPasteboard.general.changeCount {
+        didSet { cancelFileScan() }
+    }
+    private let fileQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "TailRemote.clipboard-files"
+        queue.qualityOfService = .utility
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private var fileScan: BlockOperation?
+    private let fileScanTimeout: TimeInterval
+    private let fileInfo: @Sendable (URL) -> DownloadEntry?
+
+    init(fileScanTimeout: TimeInterval = 60,
+         fileInfo: @escaping @Sendable (URL) -> DownloadEntry? = { PlatformTransfer.readFileInfo($0) }) {
+        self.fileScanTimeout = fileScanTimeout
+        self.fileInfo = fileInfo
+    }
+
     private var downloads: [String: DownloadEntry] = [:]
     private var downloadOrder: [String] = []
     private struct DirReservationEntry {
@@ -48,15 +67,19 @@ final class PlatformTransfer {
 
     func setWatching(_ active: Bool) {
         if active {
-            Self.pruneOldClipboardFiles()
             guard timer == nil else { return }
+            fileQueue.addOperation { Self.pruneOldClipboardFiles() }
             lastChangeCount = pasteboard.changeCount
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.pollPasteboard() }
+                Task { @MainActor in
+                    guard let self, self.timer != nil else { return }
+                    self.pollPasteboard()
+                }
             }
         } else {
             timer?.invalidate()
             timer = nil
+            cancelFileScan()
         }
     }
 
@@ -550,48 +573,85 @@ final class PlatformTransfer {
         if isConcealedPasteboard(pb) {
             return
         }
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty {
-            let maxClipboardExportFiles = 16
-            let maxScanUrls = 64
-            let maxDownloadEntries = 64
-            var exported: [(token: String, entry: DownloadEntry)] = []
-            for url in urls.prefix(maxScanUrls) {
-                if exported.count >= maxClipboardExportFiles { break }
-                var isDir: ObjCBool = false
-                if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
-                   let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-                   let size = attrs[.size] as? Int64, size > 0 {
-                    let token = UUID().uuidString
-                    let entry = DownloadEntry(url: url, name: url.lastPathComponent, size: size)
-                    exported.append((token: token, entry: entry))
-                }
+        // Only snapshot the file URLs here. Even a stat in Documents can block
+        // until the user answers a privacy prompt using this same remote session.
+        if pb.types?.contains(.fileURL) == true {
+            let urls = (pb.pasteboardItems ?? []).prefix(64).compactMap {
+                $0.string(forType: .fileURL)
             }
-            if let first = exported.first {
-                for item in exported {
-                    while downloadOrder.count >= maxDownloadEntries {
-                        let oldest = downloadOrder.removeFirst()
-                        downloads.removeValue(forKey: oldest)
-                    }
-                    downloads[item.token] = item.entry
-                    downloadOrder.append(item.token)
-                }
-                var payload: [String: Any] = [
-                    "type": "clipboard-file",
-                    "name": first.entry.name,
-                    "size": first.entry.size,
-                    "token": first.token,
-                ]
-                if exported.count > 1 {
-                    payload["files"] = exported.map { item -> [String: Any] in
-                        ["name": item.entry.name, "size": item.entry.size, "token": item.token]
-                    }
-                }
-                emit(payload)
+            if !urls.isEmpty {
+                scanFiles(urls, changeCount: current)
                 return
             }
         }
+        emitNonFileClipboard(pb)
+    }
 
+    private nonisolated static func readFileInfo(_ url: URL) -> DownloadEntry? {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? Int64, size > 0 else { return nil }
+        return DownloadEntry(url: url, name: url.lastPathComponent, size: size)
+    }
+
+    private func cancelFileScan() {
+        fileScan?.cancel()
+        fileScan = nil
+    }
+
+    private func scanFiles(_ urls: [String], changeCount: Int) {
+        let scan = BlockOperation()
+        fileScan = scan
+        scan.addExecutionBlock { [weak self, weak scan, fileInfo] in
+            guard let scan else { return }
+            var entries: [DownloadEntry] = []
+            for raw in urls {
+                guard !scan.isCancelled else { return }
+                guard let url = URL(string: raw), url.isFileURL,
+                      let entry = fileInfo(url) else { continue }
+                entries.append(entry)
+                if entries.count == 16 { break }
+            }
+            let results = entries
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.fileScan === scan else { return }
+                self.fileScan = nil
+                guard self.pasteboard.changeCount == changeCount,
+                      !self.isConcealedPasteboard(self.pasteboard) else { return }
+                if results.isEmpty {
+                    self.emitNonFileClipboard(self.pasteboard)
+                } else {
+                    self.emitFiles(results)
+                }
+            }
+        }
+        // macOS owns the prompt. Expire this batch without waiting for a
+        // blocked system call or spawning additional workers for new copies.
+        DispatchQueue.main.asyncAfter(deadline: .now() + fileScanTimeout) { [weak self, weak scan] in
+            guard let self, let scan, self.fileScan === scan else { return }
+            self.cancelFileScan()
+        }
+        fileQueue.addOperation(scan)
+    }
+
+    private func emitFiles(_ entries: [DownloadEntry]) {
+        let files = entries.map { entry -> [String: Any] in
+            let token = UUID().uuidString
+            while downloadOrder.count >= 64 {
+                downloads.removeValue(forKey: downloadOrder.removeFirst())
+            }
+            downloads[token] = entry
+            downloadOrder.append(token)
+            return ["name": entry.name, "size": entry.size, "token": token]
+        }
+        guard var payload = files.first else { return }
+        payload["type"] = "clipboard-file"
+        if files.count > 1 { payload["files"] = files }
+        emit(payload)
+    }
+
+    private func emitNonFileClipboard(_ pb: NSPasteboard) {
         // Preserve images, rich HTML containing media, and non-text clipboards without downgrading to plain text.
         let types = pb.types ?? []
         let hasImageOrAttachment = types.contains { type in

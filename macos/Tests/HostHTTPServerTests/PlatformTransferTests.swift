@@ -5,35 +5,16 @@ import XCTest
 
 @MainActor
 final class PlatformTransferTests: XCTestCase {
-    private var savedItems: [[NSPasteboard.PasteboardType: Data]] = []
+    // Never change the user's pasteboard, including during a live remote session.
+    private var pb: NSPasteboard!
 
     override func setUp() async throws {
-        let pb = NSPasteboard.general
-        savedItems = (pb.pasteboardItems ?? []).map { item in
-            var map: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    map[type] = data
-                }
-            }
-            return map
-        }
+        pb = NSPasteboard.withUniqueName()
     }
 
     override func tearDown() async throws {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        if !savedItems.isEmpty {
-            let restored = savedItems.map { map -> NSPasteboardItem in
-                let item = NSPasteboardItem()
-                for (type, data) in map {
-                    item.setData(data, forType: type)
-                }
-                return item
-            }
-            pb.writeObjects(restored)
-        }
-        savedItems = []
+        pb.releaseGlobally()
+        pb = nil
     }
 
     private func decodeEvent(_ json: String) throws -> [String: Any] {
@@ -43,10 +24,10 @@ final class PlatformTransferTests: XCTestCase {
 
     func testPollEmitsClipboardRichForImagePasteboard() throws {
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         var events: [String] = []
         transfer.onClipboardEvent = { events.append($0) }
 
-        let pb = NSPasteboard.general
         pb.clearContents()
         // Minimal 1x1 PNG header bytes
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
@@ -60,10 +41,10 @@ final class PlatformTransferTests: XCTestCase {
 
     func testPollEmitsClipboardRichForHtmlWithImageAndFallbackText() throws {
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         var events: [String] = []
         transfer.onClipboardEvent = { events.append($0) }
 
-        let pb = NSPasteboard.general
         pb.clearContents()
         let html = #"hello<b>rich</b><img src="data:image/png;base64,iVBORw0KGgo=">"#
         XCTAssertTrue(pb.setString(html, forType: .html))
@@ -78,10 +59,10 @@ final class PlatformTransferTests: XCTestCase {
 
     func testPollEmitsClipboardTextForPlainHtmlWithoutMedia() throws {
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         var events: [String] = []
         transfer.onClipboardEvent = { events.append($0) }
 
-        let pb = NSPasteboard.general
         pb.clearContents()
         XCTAssertTrue(pb.setString("<b>hello</b>", forType: .html))
         XCTAssertTrue(pb.setString("hello", forType: .string))
@@ -95,6 +76,7 @@ final class PlatformTransferTests: XCTestCase {
 
     func testSetClipboardContentPreservesHtmlAndTextViaController() async throws {
         let controller = HostController()
+        controller.transfer.pasteboard = pb
         var events: [String] = []
         controller.transfer.onClipboardEvent = { events.append($0) }
 
@@ -113,7 +95,6 @@ final class PlatformTransferTests: XCTestCase {
         let res = await controller.handle(req)
         XCTAssertEqual(res.status, 200)
 
-        let pb = NSPasteboard.general
         XCTAssertEqual(pb.string(forType: .html), html)
         XCTAssertEqual(pb.string(forType: .string), "hellorich")
 
@@ -122,7 +103,7 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertTrue(events.isEmpty)
     }
 
-    func testPollEmitsMultiFileClipboardBatchAndSkipsDirsAndEmptyFiles() throws {
+    func testPollEmitsMultiFileClipboardBatchAndSkipsDirsAndEmptyFiles() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("tailremote-multi-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -138,15 +119,18 @@ final class PlatformTransferTests: XCTestCase {
         try Data("beta123".utf8).write(to: file2)
 
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         var events: [String] = []
-        transfer.onClipboardEvent = { events.append($0) }
+        let ready = expectation(description: "files exported")
+        transfer.onClipboardEvent = { events.append($0); ready.fulfill() }
 
-        let pb = NSPasteboard.general
         pb.clearContents()
         XCTAssertTrue(pb.writeObjects([dirURL as NSURL, emptyURL as NSURL, file1 as NSURL, file2 as NSURL]))
 
         transfer.pollPasteboard()
+        await fulfillment(of: [ready], timeout: 3)
         XCTAssertEqual(events.count, 1)
+        guard !events.isEmpty else { return }
         let payload = try decodeEvent(events[0])
         XCTAssertEqual(payload["type"] as? String, "clipboard-file")
         XCTAssertEqual(payload["name"] as? String, "one.txt")
@@ -162,12 +146,79 @@ final class PlatformTransferTests: XCTestCase {
         }
     }
 
+    func testFilePromptLeavesMainActorResponsive() async throws {
+        let waiting = expectation(description: "waiting for permission")
+        let delivered = expectation(description: "permission granted")
+        let permission = DispatchSemaphore(value: 0)
+        let transfer = PlatformTransfer { url in
+            XCTAssertFalse(Thread.isMainThread)
+            waiting.fulfill()
+            guard permission.wait(timeout: .now() + 3) == .success else {
+                XCTFail("Main actor could not respond during file check")
+                return nil
+            }
+            return .init(url: url, name: url.lastPathComponent, size: 5)
+        }
+        transfer.pasteboard = pb
+        var event: String?
+        transfer.onClipboardEvent = { event = $0; delivered.fulfill() }
+        pb.clearContents()
+        XCTAssertTrue(pb.setString("file:///tmp/example.txt", forType: .fileURL))
+        transfer.pollPasteboard()
+        await fulfillment(of: [waiting], timeout: 2)
+        XCTAssertNil(event)
+        // Only the main actor can release this simulated permission prompt.
+        permission.signal()
+        await fulfillment(of: [delivered], timeout: 2)
+        let payload = try decodeEvent(XCTUnwrap(event))
+        XCTAssertEqual(payload["type"] as? String, "clipboard-file")
+        XCTAssertEqual(payload["name"] as? String, "example.txt")
+    }
+
+    func testStaleFileResultsAreDiscarded() async throws {
+        enum Change: CaseIterable { case newCopy, remoteWrite, disconnect, timeout }
+        for change in Change.allCases {
+            let waiting = expectation(description: "file check started")
+            let finished = expectation(description: "file check released")
+            let stale = expectation(description: "no stale event after \(change)")
+            stale.isInverted = true
+            let permission = DispatchSemaphore(value: 0)
+            let transfer = PlatformTransfer(fileScanTimeout: change == .timeout ? 0.15 : 60) { url in
+                waiting.fulfill()
+                XCTAssertEqual(permission.wait(timeout: .now() + 3), .success)
+                finished.fulfill()
+                return .init(url: url, name: "old.txt", size: 3)
+            }
+            transfer.pasteboard = pb
+            transfer.onClipboardEvent = { _ in stale.fulfill() }
+            pb.clearContents()
+            XCTAssertTrue(pb.setString("file:///tmp/old.txt", forType: .fileURL))
+            transfer.pollPasteboard()
+            await fulfillment(of: [waiting], timeout: 2)
+            switch change {
+            case .newCopy:
+                // Change arrives before the next poll.
+                pb.clearContents()
+                XCTAssertTrue(pb.setString("new copy", forType: .string))
+            case .remoteWrite:
+                try transfer.setClipboardText("remote")
+            case .disconnect:
+                transfer.setWatching(false)
+            case .timeout:
+                try await Task.sleep(nanoseconds: 300_000_000)
+            }
+            permission.signal()
+            await fulfillment(of: [finished], timeout: 2)
+            await fulfillment(of: [stale], timeout: 0.15)
+        }
+    }
+
     func testPollAndClipboardTextSkipConcealedAndTransientPasteboard() throws {
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         var events: [String] = []
         transfer.onClipboardEvent = { events.append($0) }
 
-        let pb = NSPasteboard.general
         for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
             pb.clearContents()
             let item = NSPasteboardItem()
@@ -218,6 +269,7 @@ final class PlatformTransferTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let transfer = PlatformTransfer()
+        transfer.pasteboard = pb
         let r1 = try transfer.createUploadFile(
             filename: "invoice_\u{202E}gpj.exe",
             destination: "downloads",
